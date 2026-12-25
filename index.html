@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DEAD LETTER OFFICE</title>
+<meta name="claude:search" content="Dead Letter Office, a deadpan first-person horror point-and-click game. You are a night-shift mechanic who drives out to a broken-down mail truck, questions the driver, and finds clues. Hand-drawn low-resolution night art with synthesized sound. Played by touch, mouse or keyboard.">
+<style>
+html,body{margin:0;height:100%;background:#05060b;overflow:hidden;overscroll-behavior:none}
+body{display:flex;align-items:center;justify-content:center;position:fixed;inset:0}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none}
+#live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<canvas id="c" width="320" height="400" tabindex="0" role="application"
+ aria-label="Dead Letter Office. Arrow keys choose, Enter acts, Escape goes back, M mutes."></canvas>
+<div id="live" aria-live="polite"></div>
+<script>
+'use strict';
+/* =====================================================================
+   DEAD LETTER OFFICE
+   One file. Everything is drawn and heard from code.
+
+   1  screen + software rasteriser (no canvas anti-aliasing anywhere)
+   2  text
+   3  sound
+   4  state, script helpers, input
+   5  drawing: people, trucks, landscape
+   6  views (fixed camera positions with hotspots)
+   7  the script, start to finish
+
+   Keys: arrows choose, Enter/Space act (hold to pull), Esc back,
+         1-5 questions, M mute.
+   ===================================================================== */
+
+// ---------------------------------------------------------------- 1 screen
+const W=320,H=400;
+const cv=document.getElementById('c'),cx2d=cv.getContext('2d',{alpha:false});
+const img=cx2d.createImageData(W,H),px=new Uint32Array(img.data.buffer);
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+
+function fit(){
+  const dpr=window.devicePixelRatio||1;
+  const s=Math.min(innerWidth/W,innerHeight/H)*dpr;
+  // Whole device pixels when that costs little; otherwise fill the screen.
+  const f=Math.floor(s),k=(f>=1&&f/s>0.86)?f:s;
+  cv.style.width=W*k/dpr+'px';cv.style.height=H*k/dpr+'px';
+}
+addEventListener('resize',fit);fit();
+
+const hex=h=>{const n=parseInt(h.slice(1),16);return (0xff000000|((n&255)<<16)|(n&0xff00)|(n>>16))>>>0};
+const C={};
+for(const [k,v] of Object.entries({
+  ink:'#080a13',black:'#030409',sky0:'#0d1226',sky1:'#141b38',sky2:'#1f2a50',sky3:'#2e3a63',
+  hill:'#0e1427',hill2:'#121a30',grass:'#15231f',grass2:'#1c2e27',road:'#21253a',road2:'#2a2f47',line:'#a8935a',
+  white:'#b9c2d3',whiteS:'#8490ac',whiteD:'#596482',blue:'#2f4c86',blueD:'#223560',red:'#9c3a3f',redD:'#652a35',
+  glass:'#1b2947',glass2:'#2b3f66',amber:'#efa93f',amberD:'#7b4b26',yellow:'#e8cf62',yellowD:'#a3823a',
+  steel:'#69738c',steelD:'#434b63',steelL:'#98a3b8',dark:'#131725',dark2:'#1c2133',rust:'#7a4a38',
+  skin:'#b58d74',skinS:'#8a6358',skin2:'#a17a63',skin2S:'#74524a',hair:'#2d2430',uni:'#5b7299',uniD:'#3c4e74',
+  over:'#4d5a45',overD:'#343f35',beanie:'#7b3b36',beanieD:'#552a2d',paper:'#d3c9a8',paperS:'#a99d7e',paperInk:'#2a2836',
+  brown:'#8d6a46',brownD:'#5f4633',brass:'#c49a4a',brassD:'#7d5d30',moon:'#d9d6bd',text:'#dfe3ea',dim:'#7f8aa6',eye:'#e5e4d8',green:'#64a07a'
+})) C[k]=hex(v);
+
+let boil=0,seed=0;            // boil = which wobble frame, seed = per-shape counter
+let ox=0,oy=0,sc=1;           // drawing offset and scale
+let clip=[0,0,W,H];
+const stack=[];
+const push=(x,y,s=1)=>{stack.push([ox,oy,sc]);ox+=x*sc;oy+=y*sc;sc*=s};
+const pop=()=>{[ox,oy,sc]=stack.pop()};
+const h1=n=>{n=Math.imul(n^(n>>>15),0x2c1b3c6d);n=Math.imul(n^(n>>>12),0x297a2d39);return((n^(n>>>15))>>>0)/4294967296};
+const B4=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16);
+
+function clear(c){px.fill(c)}
+// Exact rectangle, screen space, no wobble.
+function box(c,x,y,w,h){
+  const x0=Math.max(clip[0],Math.round(x)),x1=Math.min(clip[2],Math.round(x+w));
+  const y0=Math.max(clip[1],Math.round(y)),y1=Math.min(clip[3],Math.round(y+h));
+  if(x1>x0)for(let j=y0;j<y1;j++)px.fill(c,j*W+x0,j*W+x1);
+}
+function mix(d,c,a){
+  const r=(d&255)+((c&255)-(d&255))*a,g=((d>>8)&255)+(((c>>8)&255)-((d>>8)&255))*a,b=((d>>16)&255)+(((c>>16)&255)-((d>>16)&255))*a;
+  return (0xff000000|(b<<16)|(g<<8)|r)>>>0;
+}
+function scan(p,fn){
+  const n=p.length/2;let y0=1e9,y1=-1e9;
+  for(let i=0;i<n;i++){const y=p[i*2+1];if(y<y0)y0=y;if(y>y1)y1=y}
+  y0=Math.max(clip[1],Math.floor(y0));y1=Math.min(clip[3]-1,Math.ceil(y1));
+  const xs=[];
+  for(let y=y0;y<=y1;y++){
+    xs.length=0;const yc=y+.5;
+    for(let i=0,j=n-1;i<n;j=i++){
+      const ay=p[i*2+1],by=p[j*2+1];
+      if((ay>yc)!==(by>yc))xs.push(p[i*2]+(yc-ay)/(by-ay)*(p[j*2]-p[i*2]));
+    }
+    xs.sort((a,b)=>a-b);
+    for(let k=0;k+1<xs.length;k+=2){
+      const a=Math.max(clip[0],Math.round(xs[k])),b=Math.min(clip[2],Math.round(xs[k+1]));
+      if(b>a)fn(y,a,b);
+    }
+  }
+}
+function stroke(c,x0,y0,x1,y1,w){
+  const m=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));
+  if(m>4000)return;
+  const n=Math.max(1,Math.ceil(m)),o=(w-1)/2;
+  for(let i=0;i<=n;i++){
+    const x=Math.round(x0+(x1-x0)*i/n-o),y=Math.round(y0+(y1-y0)*i/n-o);
+    for(let b=0;b<w;b++){const yy=y+b;if(yy<clip[1]||yy>=clip[3])continue;
+      for(let a=0;a<w;a++){const xx=x+a;if(xx>=clip[0]&&xx<clip[2])px[yy*W+xx]=c}}
+  }
+}
+// Transform, subdivide and jitter an outline so every edge looks hand ruled.
+function wob(pts,closed,j){
+  const out=[],n=pts.length/2,id=++seed;let k=0;
+  const J=(j===undefined?.85:j)*Math.min(1.2,.5+sc*.5);
+  const add=(x,y)=>{k++;const q=id*7919+k*131+boil*104729;out.push(x+(h1(q)-.5)*2*J,y+(h1(q+57)-.5)*2*J)};
+  for(let i=0;i<n;i++){
+    const x=ox+pts[i*2]*sc,y=oy+pts[i*2+1]*sc;add(x,y);
+    if(i===n-1&&!closed)break;
+    const m=(i+1)%n,x2=ox+pts[m*2]*sc,y2=oy+pts[m*2+1]*sc;
+    const d=Math.hypot(x2-x,y2-y),s=Math.min(24,Math.floor(d/22));
+    for(let q=1;q<=s;q++)add(x+(x2-x)*q/(s+1),y+(y2-y)*q/(s+1));
+  }
+  return out;
+}
+// P: filled polygon with wobbly outline. o: {w: outline width (0 none), ink, a: alpha, j: jitter}
+function P(fill,pts,o={}){
+  const p=wob(pts,true,o.j);
+  if(fill!==null){
+    if(o.a!==undefined)scan(p,(y,a,b)=>{for(let i=y*W+a,e=y*W+b;i<e;i++)px[i]=mix(px[i],fill,o.a)});
+    else scan(p,(y,a,b)=>px.fill(fill,y*W+a,y*W+b));
+  }
+  const w=o.w===undefined?2:o.w;
+  if(w)for(let i=0,n=p.length/2,ink=o.ink||C.ink;i<n;i++){const m=(i+1)%n;stroke(ink,p[i*2],p[i*2+1],p[m*2],p[m*2+1],w)}
+}
+function R(fill,x,y,w,h,o){P(fill,[x,y,x+w,y,x+w,y+h,x,y+h],o)}
+function E(fill,x,y,rx,ry,o={}){
+  const n=o.n||Math.max(8,Math.min(28,Math.round(Math.max(rx,ry)*sc/3)+7)),p=[];
+  for(let i=0;i<n;i++){const a=i/n*Math.PI*2;p.push(x+Math.cos(a)*rx,y+Math.sin(a)*ry)}
+  P(fill,p,{j:.5,...o});
+}
+function L(c,pts,w=2,j){const p=wob(pts,false,j);for(let i=0;i+3<p.length;i+=2)stroke(c,p[i],p[i+1],p[i+2],p[i+3],w)}
+// Dithered pool of light.
+function glow(c,x,y,rx,ry,a){
+  x=ox+x*sc;y=oy+y*sc;rx*=sc;ry*=sc;
+  const y0=Math.max(clip[1],Math.floor(y-ry)),y1=Math.min(clip[3],Math.ceil(y+ry)),x0=Math.max(clip[0],Math.floor(x-rx)),x1=Math.min(clip[2],Math.ceil(x+rx));
+  for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
+    const dx=(i-x)/rx,dy=(j-y)/ry,d=1-dx*dx-dy*dy;if(d<=0)continue;
+    const q=Math.floor(d*3+B4[(j&3)*4+(i&3)])/3;
+    if(q>0)px[j*W+i]=mix(px[j*W+i],c,Math.min(1,q)*a);
+  }
+}
+// Vertical dithered gradient through a list of colours.
+function sky(cols,y0,y1){
+  const n=cols.length-1;
+  for(let y=Math.max(clip[1],Math.floor(y0));y<Math.min(clip[3],y1);y++){
+    const t=Math.max(0,Math.min(.9999,(y-y0)/(y1-y0)))*n,k=Math.floor(t),f=t-k;
+    for(let x=clip[0];x<clip[2];x++)px[y*W+x]=f>B4[(y&3)*4+(x&3)]?cols[k+1]:cols[k];
+  }
+}
+const vig=new Float32Array(W*H);
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const dx=(x-W/2)/(W/2),dy=(y-H/2)/(H/2),d=Math.max(0,dx*dx*.55+dy*dy*.5-.42);
+  vig[y*W+x]=Math.floor(Math.min(1,d*1.6)*4+B4[(y&3)*4+(x&3)])/4*.5;
+}
+function vignette(){for(let i=0;i<px.length;i++)if(vig[i])px[i]=mix(px[i],C.black,vig[i])}
+function shade(c,a){if(a>=1)px.fill(c);else if(a>0)for(let i=0;i<px.length;i++)px[i]=mix(px[i],c,a)}
+
+// ---------------------------------------------------------------- 2 text
+// Glyphs: X11 misc-fixed 8x13 bold (public domain), 13 bytes each, ASCII 32-126.
+const FONT='0000000000000000000000000000181818181818180018180000006c6c6c6c000000000000000000006c6cfefe6cfefe6c6c000000107cd6d0f07c1e16d67c100000e6a6ec181830306ecace00000000000078cccc78cecc7e000000181818180000000000000000000c1830306060603030180c0000603018180c0c0c18183060000000001010fe38386c4400000000000018187e7e181800000000000000000000003c1c1c1830000000000000007e0000000000000000000000000000183c180000000206060c183060c0c080000000386cc6c6c6c6c6c66c380000001838781818181818187e0000007cc6c6060c183060c0fe000000fe060c183c060606c67c0000000c1c3c6cccccfe0c0c0c000000fec0c0fce6060606c67c0000003c60c0c0fce6c6c6e67c000000fe06060c1818303030300000007cc6c6c67cc6c6c6c67c0000007ccec6c6ce7e06060c780000000000183c180000183c180000000000183c18003c1c1c1830000000060c18306030180c06000000000000007e00007e0000000000006030180c060c1830600000007cc6c6060c1818001818000000007cfeceded2d2dee07e000000387cc6c6c6fec6c6c6c6000000fc6666667c66666666fc0000007ce6c6c0c0c0c0c6e67c000000fc6666666666666666fc000000fec0c0c0f8c0c0c0c0fe000000fec0c0c0f8c0c0c0c0c00000007cc6c6c0c0c0cec6c67c000000c6c6c6c6fec6c6c6c6c60000003c18181818181818183c0000000e060606060606c6c67c000000c6c6ccd8f0f0d8ccc6c6000000c0c0c0c0c0c0c0c0c2fe000000c6c6eefed6c6c6c6c6c6000000c6c6e6e6f6dececec6c60000007cc6c6c6c6c6c6c6c67c000000fcc6c6c6c6fcc0c0c0c00000007cc6c6c6c6c6c6c6de7c060000fcc6c6c6fcf8ccccc6c60000007cc6c6c07c0606c6c67c0000007e181818181818181818000000c6c6c6c6c6c6c6c6c67c000000c6c6c6c6446c6c383810000000c6c6c6c6c6c6d6d6fe6c000000c6c66c6c38386c6cc6c60000006666663c3c1818181818000000fe06060c183060c0c0fe0000007c6060606060606060607c000080c0c06030180c0606020000007c0c0c0c0c0c0c0c0c0c7c000010386cc600000000000000000000000000000000000000fe000030180c000000000000000000000000007c067ec6c6ce76000000c0c0c0dce6c6c6c6e6dc0000000000007ce6c0c0c0e67c00000006060676cec6c6c6ce760000000000007cc6c6fec0c67c0000003c66606060fc606060600000000000007ecccccc78f07cc67c00c0c0c0dce6c6c6c6c6c60000000018180038181818183c000000000606000e06060606c6c67c00c0c0c0ccd8f0f0d8ccc60000003818181818181818183c0000000000006cfed6d6c6c6c6000000000000dce6c6c6c6c6c60000000000007cc6c6c6c6c67c000000000000dce6c6c6c6e6dcc0c00000000076cec6c6c6ce76060600000000dce6c0c0c0c0c00000000000007cc660380cc67c00000060606060fc606060663c000000000000c6c6c6c6c6ce76000000000000c6c6c6c66c6c38000000000000c6c6c6d6d6fe6c000000000000c6c66c386cc6c6000000000000c6c6c6c6ce7606c67c00000000fe0c183060c0fe0000001e3030301870183030301e000018181818181818181818000000780c0c0c180e180c0c0c7800000072fe9c0000000000000000';
+const GL=[];for(let i=0;i<95*13;i++)GL.push(parseInt(FONT.substr(i*2,2),16));
+function T(s,x,y,c,k=1,max=1e9,dk=null){
+  x=Math.round(x);y=Math.round(y);
+  for(let n=0;n<s.length&&n<max;n++){
+    const g=(s.charCodeAt(n)-32)*13;if(g<0||g>=GL.length)continue;
+    for(let r=0;r<13;r++){const b=GL[g+r];if(b)for(let q=0;q<8;q++)if(b&(128>>q)){
+      if(dk!==null)box(dk,x+(n*8+q+1)*k,y+(r+1)*k,k,k);
+    }}
+    for(let r=0;r<13;r++){const b=GL[g+r];if(b)for(let q=0;q<8;q++)if(b&(128>>q))box(c,x+(n*8+q)*k,y+r*k,k,k)}
+  }
+}
+const TC=(s,x,y,c,k=1,dk=null)=>T(s,x-s.length*4*k,y,c,k,1e9,dk);
+function wrap(s,n){
+  const out=[];let l='';
+  for(const w of s.split(' ')){if(l&&(l+' '+w).length>n){out.push(l);l=w}else l=l?l+' '+w:w}
+  if(l)out.push(l);return out;
+}
+
+// ---------------------------------------------------------------- 3 sound
+const S$={ctx:null,out:null,muted:false,noise:null,amb:{}};
+function audio(){
+  if(S$.ctx){if(S$.ctx.state!=='running')S$.ctx.resume().catch(()=>{});return}
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  try{
+    const a=S$.ctx=new AC();a.resume&&a.resume().catch(()=>{});
+    const cmp=a.createDynamicsCompressor();cmp.connect(a.destination);
+    S$.out=a.createGain();S$.out.gain.value=S$.muted?0:.8;S$.out.connect(cmp);
+    const b=S$.noise=a.createBuffer(1,a.sampleRate*2,a.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    // beds: wind, engine, electrical hum. All start silent.
+    const bed=(k,node,f,type,q)=>{const g=a.createGain(),fl=a.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;
+      g.gain.value=0;node.connect(fl);fl.connect(g);g.connect(S$.out);node.start();S$.amb[k]={g,fl,node}};
+    const nz=()=>{const n=a.createBufferSource();n.buffer=b;n.loop=true;return n};
+    const os=(t,f)=>{const o=a.createOscillator();o.type=t;o.frequency.value=f;return o};
+    bed('wind',nz(),260,'bandpass',.9);bed('road',nz(),140,'lowpass',.5);bed('motor',os('sawtooth',46),180,'lowpass',1);
+    bed('hum',os('triangle',59),400,'lowpass',1);bed('drag',nz(),700,'bandpass',5);bed('spin',os('square',30),500,'bandpass',2);
+    const lfo=os('sine',.11),lg=a.createGain();lg.gain.value=110;lfo.connect(lg);lg.connect(S$.amb.wind.fl.frequency);lfo.start();
+    S$.lv={};
+  }catch(e){S$.ctx=null}
+}
+function amb(o){ // set bed levels, e.g. amb({wind:.2}); omitted beds go quiet
+  if(!S$.ctx)return;const t=S$.ctx.currentTime;
+  for(const k in S$.amb){const v=o[k]||0;if(S$.lv[k]!==v){S$.lv[k]=v;S$.amb[k].g.gain.setTargetAtTime(v,t,.25)}}
+}
+function bed(k,v,f){const b=S$.ctx&&S$.amb[k];if(!b)return;const t=S$.ctx.currentTime;S$.lv[k]=v;b.g.gain.setTargetAtTime(v,t,.05);
+  if(f)(b.node.frequency||b.fl.frequency).setTargetAtTime(f,t,.05)}
+function tone(f,d,o={}){
+  const a=S$.ctx;if(!a)return;const t=a.currentTime+(o.at||0),g=a.createGain(),v=o.v||.1;
+  const n=a.createOscillator();n.type=o.type||'sine';n.frequency.setValueAtTime(f,t);if(o.to)n.frequency.exponentialRampToValueAtTime(o.to,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+(o.atk||.008));g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  let e=n;if(o.f){const q=a.createBiquadFilter();q.type=o.ft||'bandpass';q.frequency.value=o.f;q.Q.value=o.q||2;n.connect(q);e=q}
+  if(o.vib){const l=a.createOscillator(),lg=a.createGain();l.frequency.value=o.vib;lg.gain.value=o.vd||4;l.connect(lg);lg.connect(n.frequency);l.start(t);l.stop(t+d)}
+  e.connect(g);g.connect(S$.out);n.start(t);n.stop(t+d+.05);
+}
+function hiss(d,o={}){
+  const a=S$.ctx;if(!a)return;const t=a.currentTime+(o.at||0),n=a.createBufferSource(),q=a.createBiquadFilter(),g=a.createGain();
+  n.buffer=S$.noise;n.loop=true;q.type=o.ft||'bandpass';q.Q.value=o.q||1;q.frequency.setValueAtTime(o.f||800,t);
+  if(o.to)q.frequency.exponentialRampToValueAtTime(o.to,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(o.v||.1,t+(o.atk||.005));g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  n.connect(q);q.connect(g);g.connect(S$.out);n.start(t,Math.random());n.stop(t+d+.05);
+}
+const sfx={
+  ring(){for(let k=0;k<2;k++)for(let i=0;i<11;i++){tone(i%2?1320:1080,.06,{at:k*.75+i*.045,v:.05,type:'triangle'})}},
+  step(){hiss(.09,{f:420,v:.16});hiss(.07,{f:300,v:.12,at:.34})},
+  creak(){tone(210,.55,{to:340,type:'sawtooth',f:900,q:7,v:.12});tone(120,.5,{to:95,type:'sawtooth',f:500,q:6,v:.1,at:.1});hiss(.12,{f:180,v:.35,at:.55})},
+  clunk(){tone(82,.28,{to:44,v:.4});hiss(.08,{f:900,v:.2})},
+  tick(){hiss(.018,{f:2600,q:3,v:.07})},
+  door(){hiss(.03,{f:2100,q:4,v:.35});tone(620,.14,{to:480,v:.12,type:'triangle'});hiss(.03,{f:1500,q:4,v:.3,at:.42});tone(540,.2,{to:400,v:.13,type:'triangle',at:.42})},
+  stamp(){tone(70,.35,{to:32,v:.7});hiss(.1,{f:300,ft:'lowpass',v:.7})},
+  paper(){hiss(.2,{f:3200,to:1800,q:.7,v:.12})},
+  hazard(on){hiss(.012,{f:on?1900:1300,q:5,v:.05})},
+  // the sigh: in through the nose, a wait, then all of it out
+  sigh(){hiss(1.0,{f:1500,to:2300,q:1.6,v:.09,atk:.8});
+    hiss(2.6,{f:1300,to:330,q:1.1,v:.42,atk:.35,at:1.15});hiss(2.3,{f:2600,to:900,q:2,v:.09,atk:.3,at:1.15});
+    tone(128,2.0,{to:74,type:'sawtooth',f:520,q:1.4,v:.07,atk:.4,at:1.2})},
+  starter(){for(let i=0;i<7;i++){tone(88+(i%2)*14,.1,{type:'sawtooth',f:400,v:.2,at:i*.13})}hiss(.6,{f:160,ft:'lowpass',v:.5,at:.95,atk:.1});tone(38,.9,{to:60,type:'sawtooth',f:240,v:.4,at:.95})},
+  // "CLUE FOUND": something under the floor and something above the ceiling
+  clue(){[55,58.3,82.4].forEach((f,i)=>tone(f,4.2,{type:'sawtooth',f:210+i*60,q:1,v:.16,atk:.5}));
+    tone(622,3.6,{to:587,v:.055,atk:.9,vib:5.2,vd:9});tone(659,3.4,{to:554,v:.04,atk:1.2,vib:4.6,vd:11,at:.2});
+    hiss(3,{f:3400,to:900,q:9,v:.05,atk:1.4})},
+  voice(who){const m=who==='MECHANIC',f=(m?86:132)*(1+Math.random()*.22);tone(f,.075,{type:'sawtooth',f:m?430:900,q:m?2:3.5,v:m?.12:.1,to:f*.93})},
+  cricket(){for(let i=0;i<3;i++)tone(4300,.035,{v:.012,at:i*.06})},
+  crow(){tone(520,.22,{to:380,type:'sawtooth',f:1300,q:3,v:.06})},
+  dark(){tone(58,2.6,{to:24,type:'sawtooth',f:200,v:.4})}
+};
+function mute(){S$.muted=!S$.muted;if(S$.ctx)S$.out.gain.setTargetAtTime(S$.muted?0:.8,S$.ctx.currentTime,.02)}
+document.addEventListener('visibilitychange',()=>{const a=S$.ctx;stopHold();if(a){document.hidden?a.suspend():a.resume().catch(()=>{})}});
+
+// ---------------------------------------------------------------- 4 state + input
+let now=0,frameNo=0;
+let S,A;                       // S: the case. A: loose animation values.
+function reset(){
+  S={asked:{},clues:{},odo:24.1,odoIn:24.1,odoOn:false,neg:false,negTalk:false,hood:false,pull:0,out:false,flag:false,intro:false,ending:null,lampsOut:false};
+  A={pan:0,sigh:0,fade:1,dist:0,cam:-330,temp:60,reveal:0,box:0,stamp:0,pedal:0,truckS:.56,truckX:122,lights:0,sheet:0,phone:0};
+}
+const waits=[],tweens=[];
+let quiet=0;               // last moment a line or cutscene was up
+let D=null,K=null,busy=0,view=null,sel=-1,mouse=null,holding=null,resolveEnd=null;
+const live=document.getElementById('live');
+const announce=t=>{live.textContent=t};
+
+const wait=(s,skip=false)=>new Promise(r=>waits.push({t:now+s,skip,r}));
+const tween=(k,to,s,skip=false)=>new Promise(r=>tweens.push({k,from:A[k],to,t0:now,s,skip,r}));
+const say=(who,text)=>new Promise(r=>{D={who,text,lines:wrap(text,36),n:0,t:now,r};announce((who?who+': ':'')+text)});
+const clue=(id,text)=>new Promise(r=>{
+  if(S.clues[id]){r();return}
+  S.clues[id]=1;K={text,t:now,r};sfx.clue();announce('Clue found. '+text);
+}).then(async()=>{
+  if(!S.flag&&['gasket','dipstick','odometer','log'].every(k=>S.clues[k])){
+    await wait(.9);S.flag=true;sfx.door();await wait(.9);await say(null,'(A little door.)');
+  }
+});
+async function run(fn){busy++;sel=-1;stopHold();try{await fn()}finally{busy--}}
+async function go(name,step=true){
+  if(step)sfx.step();
+  await tween('fade',1,.18);view=VIEWS[name];sel=-1;stopHold();
+  if(view.enter)view.enter();
+  await tween('fade',0,.22);
+  announce(view.title+'. '+view.spots().map(s=>s.label).join(', '));
+  if(view.arrive)await view.arrive();
+}
+const spots=()=>busy||!view||D||K?[]:view.spots();
+function advance(){
+  if(K){if(now-K.t>.7){const k=K;K=null;k.r()}return}
+  if(D){if(D.n<D.text.length)D.n=D.text.length;else{const d=D;D=null;d.r()}return}
+  for(let i=waits.length;i--;)if(waits[i].skip)waits[i].t=now;
+  for(const t of tweens)if(t.skip)t.s=0;
+}
+function startHold(sp){holding=sp;if(sp.press)sp.press()}
+function stopHold(){if(holding){const h=holding;holding=null;if(h.release)h.release()}}
+function use(sp){if(sp.hold)startHold(sp);else run(sp.act)}
+
+function at(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
+function hit(p,pad=0){
+  const s=spots();let best=-1,ba=1e9;
+  s.forEach((q,i)=>{if(p.x>=q.x-pad&&p.x<q.x+q.w+pad&&p.y>=q.y-pad&&p.y<q.y+q.h+pad&&q.w*q.h<ba){ba=q.w*q.h;best=i}});
+  return best;
+}
+const inMute=p=>p.x>W-40&&p.y<34;
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+  if(e.button>0)return;e.preventDefault();cv.focus({preventScroll:true});audio();
+  const p=at(e);mouse=e.pointerType==='mouse'?p:null;
+  if(inMute(p)){mute();return}
+  if(busy||D||K){advance();return}
+  if(now-quiet<.3)return; // a tap meant for the last line must not land on the scene
+  let i=hit(p);if(i<0&&e.pointerType!=='mouse')i=hit(p,10);
+  if(i<0)return;
+  sel=i;const sp=spots()[i];
+  if(sp.hold){try{cv.setPointerCapture(e.pointerId)}catch(_){}drag={id:e.pointerId,y:p.y}}
+  use(sp);
+});
+cv.addEventListener('pointermove',e=>{
+  const p=at(e);
+  if(e.pointerType==='mouse'){mouse=p;if(!holding){const i=hit(p);if(i>=0)sel=i;else if(!busy)sel=-1}
+    cv.style.cursor=inMute(p)||hit(p)>=0||busy||D||K?'pointer':'default'}
+  if(drag&&drag.id===e.pointerId&&holding&&holding.drag){holding.drag(drag.y-p.y);drag.y=p.y}
+});
+for(const n of ['pointerup','pointercancel'])addEventListener(n,e=>{if(drag&&drag.id===e.pointerId){drag=null;stopHold()}if(e.type==='pointerup')audio()});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+let heldKey=null;
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key,go1=k==='Enter'||k===' ';
+  if(k==='m'||k==='M'){if(!e.repeat){audio();mute()}return}
+  if(go1||k.startsWith('Arrow')||k==='Escape')e.preventDefault();
+  if(e.repeat)return;
+  if(go1||k==='Escape'||/^[1-9]$/.test(k))audio();
+  if(busy||D||K){if(go1)advance();return}
+  if(go1&&now-quiet<.3)return;
+  const s=spots();if(!s.length)return;
+  if(k==='Escape'){const b=s.find(q=>q.back);if(b)use(b);return}
+  if(/^[1-9]$/.test(k)){const q=s.find(q=>q.key===k);if(q)use(q);return}
+  if(k.startsWith('Arrow')){
+    if(holding)return;
+    const d=k==='ArrowRight'||k==='ArrowDown'?1:-1;
+    sel=sel<0?(d>0?0:s.length-1):(sel+d+s.length)%s.length;announce(s[sel].label);return;
+  }
+  if(go1){if(sel<0){sel=0;if(s.length>1){announce(s[0].label);return}}heldKey=k;use(s[sel])}
+});
+addEventListener('keyup',e=>{if(e.key===heldKey){heldKey=null;stopHold()}});
+addEventListener('blur',()=>{heldKey=null;drag=null;stopHold()});
+
+// ---------------------------------------------------------------- 5 drawing
+const blink=()=>(now%1.3)<.65;
+function stars(dx,y0,y1,n=60){
+  for(let i=0;i<n;i++){const x=Math.floor(((h1(i*91+5)*W*1.6-dx*.15)%(W*1.6)+W*1.6)%(W*1.6)),y=Math.floor(y0+h1(i*37+2)*(y1-y0));
+    if(S.lampsOut&&i%7)continue;
+    box(h1(i*13+Math.floor(now*1.5))>.93?C.sky3:C.whiteD,x,y,1,1)}
+}
+function moon(x,y,r=17){if(S.lampsOut)return;glow(C.sky3,x,y,r*3,r*3,.45);E(C.moon,x,y,r,r,{ink:C.sky0});E(C.paperS,x-r*.3,y-r*.2,r*.24,r*.2,{w:0});E(C.paperS,x+r*.35,y+r*.3,r*.17,r*.14,{w:0})}
+function pole(x,y,h){R(C.ink,x-2,y-h,5,h,{w:1});R(C.ink,x-17,y-h+7,36,4,{w:1});for(const d of[-14,-6,8,16])box(C.steelD,ox+(x+d)*sc,oy+(y-h+3)*sc,2,4)}
+function wire(x0,y0,x1,y1,sag){const p=[];for(let i=0;i<=10;i++){const t=i/10;p.push(x0+(x1-x0)*t,y0+(y1-y0)*t+Math.sin(t*Math.PI)*sag)}L(C.ink,p,1,.3)}
+
+// Head and shoulders. Origin at the chin.
+function bust(who,o={}){
+  const m=who==='MECHANIC',sk=m?C.skin2:C.skin,ss=m?C.skin2S:C.skinS,cl=m?C.over:C.uni,cd=m?C.overD:C.uniD;
+  const d=o.drop||0,talk=o.talk&&Math.floor(now*9)%2;
+  // shoulders
+  P(cl,[-20,14+d,-62,30+d,-78,120,78,120,62,30+d,20,14+d]);
+  P(cd,[-20,14+d,0,38+d,20,14+d,14,8,-14,8]);
+  if(m){R(cd,-44,52+d,34,24);TC('U9',ox+(-27)*sc,oy+(58+d)*sc,C.dim)}
+  else{R(cd,18,50+d,30,8,{w:1});P(C.blueD,[-48,46+d,-24,46+d,-24,62+d,-36,68+d,-48,62+d])}
+  P(ss,[-13,-14,13,-14,15,20+d*.5,0,28+d*.5,-15,20+d*.5]);
+  push(0,d*.7);
+  E(ss,-31,-34,6,10);E(ss,31,-34,6,10);
+  P(sk,[-29,-66,29,-66,31,-34,25,-10,11,4,-11,4,-25,-10,-31,-34]);
+  P(ss,[12,-60,28,-60,30,-34,24,-10,11,3,15,-20],{w:0});
+  if(m){ // stubble
+    P(ss,[-26,-14,-12,-17,12,-17,26,-14,11,3,-11,3],{w:0});
+    P(C.beanie,[-32,-58,-29,-86,-12,-98,14,-98,30,-85,33,-58]);R(C.beanieD,-35,-66,70,14);
+    for(let i=-26;i<30;i+=9)L(C.ink,[i,-64,i,-55],1);
+  }else{
+    P(C.hair,[-31,-62,-26,-62,-28,-40,-32,-40],{w:1});P(C.hair,[31,-62,26,-62,28,-40,32,-40],{w:1});
+    P(C.uniD,[-32,-62,-30,-84,-14,-94,16,-94,31,-84,33,-62]);P(C.blueD,[-38,-60,-30,-68,30,-68,38,-60,28,-55,-28,-55]);
+    R(C.white,-9,-86,18,12,{w:1});
+  }
+  const b=-38;
+  if(m){
+    for(const s of[-1,1]){
+      if(o.closed)L(C.ink,[s*13-8,b,s*13,b+2,s*13+8,b],2);
+      else{E(C.eye,s*13,b,7,4);box(C.ink,ox+(s*13+(o.look||0))*sc-2,oy+b*sc-2,4,5);R(sk,s*13-8,b-6,16,4,{w:0});L(C.ink,[s*13-8,b-2,s*13+8,b-2],2)}
+      L(C.ink,[s*13-6,b+8,s*13,b+10,s*13+6,b+8],1);
+      L(C.hair,[s*13-s*8,b-9,s*13+s*8,b-(o.closed?7:8)],3);
+    }
+  }else for(const s of[-1,1]){ // the driver does not blink
+    E(C.eye,s*13,b,8,7);const g=o.look||0;box(C.ink,ox+(s*13+g)*sc-2,oy+b*sc-2,4,4);
+    L(C.hair,[s*13-7,b-13,s*13+7,b-13],2);L(ss,[s*13-6,b+11,s*13+6,b+11],1);
+  }
+  P(ss,[-2,-34,5,-20,-4,-20],{w:0});L(C.ink,[1,-34,6,-21,-2,-19],2);
+  if(talk)E(C.black,0,-8,7,4);else L(C.ink,[-8,-8,0,-7,8,-8],2);
+  pop();
+}
+// Standing figure, about 100 tall, origin at the feet.
+function figure(x,y,s,away){
+  push(x,y,s);
+  E(C.ink,0,0,24,4,{w:0});
+  R(C.uniD,-13,-44,11,43);R(C.uniD,2,-44,11,43);R(C.ink,-15,-4,13,5);R(C.ink,2,-4,13,5);
+  P(C.uni,[-16,-78,16,-78,19,-40,-19,-40]);R(C.uniD,-23,-77,8,36);R(C.uniD,15,-77,8,36);E(C.skinS,-19,-39,4,5);E(C.skinS,19,-39,4,5);
+  R(C.skinS,-4,-84,8,8,{w:0});E(away?C.hair:C.skin,0,-90,9,10);
+  P(C.uniD,[-10,-92,-9,-101,9,-101,10,-92]);
+  if(!away){L(C.ink,[-13,-92,13,-92],3);box(C.ink,ox-4*sc,oy-88*sc,2,2);box(C.ink,ox+4*sc,oy-88*sc,2,2)}
+  pop();
+}
+// The mail truck, face on. Units: about 200 wide, 232 tall, origin under the bumper.
+function mailTruck(x,y,s,o={}){
+  push(x,y,s);
+  const hz=o.hazard&&blink();
+  E(C.ink,0,-2,112,9,{w:0});
+  R(C.dark,-88,-34,26,34);R(C.dark,62,-34,26,34);
+  P(C.white,[-98,-44,-100,-222,-90,-232,90,-232,100,-222,98,-44]);
+  P(C.whiteS,[60,-231,90,-231,99,-222,97,-45,76,-45],{w:0});
+  R(C.blue,-97,-122,16,9,{w:0});R(C.blue,81,-122,16,9,{w:0});R(C.red,-97,-111,16,4,{w:0});R(C.red,81,-111,16,4,{w:0});
+  R(C.whiteS,-62,-226,124,13,{w:s>.5?2:1});if(s>.8)TC('MAIL',ox,oy-226*s,C.blueD);
+  P(o.cab?C.amberD:C.glass,[-80,-206,80,-206,84,-126,-84,-126]);
+  if(!o.cab)P(C.glass2,[-60,-204,-30,-204,-52,-128,-80,-128],{w:0,a:.6});
+  // empty seat, wheel on the right-hand side of the truck
+  P(C.dark,[-60,-128,-58,-168,-28,-168,-26,-128],{w:s>.5?2:1});L(C.ink,[-62,-128,-56,-144,-30,-144,-24,-128],2);
+  L(C.ink,[0,-206,0,-126],s>.6?3:2);
+  R(C.whiteD,-120,-186,14,34);R(C.whiteD,106,-186,14,34);L(C.ink,[-106,-172,-99,-168],2);L(C.ink,[106,-172,99,-168],2);
+  if(o.hood){
+    P(C.black,[-80,-124,80,-124,88,-78,-88,-78]);
+    R(C.steelD,-46,-104,82,24);R(C.rust,-34,-112,52,14);
+    P(C.whiteD,[-82,-124,82,-124,88,-190,-88,-190]);P(C.steelD,[-68,-130,68,-130,73,-182,-73,-182]);L(C.ink,[-64,-122,-58,-184],2);
+  }else{P(C.white,[-80,-124,80,-124,88,-78,-88,-78]);L(C.whiteD,[-40,-120,-44,-82],2);L(C.whiteD,[40,-120,44,-82],2)}
+  R(C.whiteS,-92,-78,184,40);R(C.dark2,-42,-72,84,26);for(let i=-34;i<40;i+=12)L(C.steelD,[i,-70,i,-48],s>.5?2:1);
+  for(const d of[-1,1]){E(o.lights?C.yellow:C.steelL,d*62,-59,13,13);if(!o.lights)E(C.whiteD,d*62,-59,7,7,{w:0});R(hz?C.amber:C.amberD,d*83-6,-70,12,22)}
+  R(C.steelD,-98,-40,196,16);R(C.paper,-24,-38,48,13,{w:1});if(s>.8)TC('241',ox,oy-38*s,C.paperInk);
+  pop();
+  if(hz)for(const d of[-1,1])glow(C.amber,x+d*83*s,y-59*s,54*s,54*s,.45);
+  if(o.lights)for(const d of[-1,1])glow(C.yellow,x+d*62*s,y-59*s,80*s,70*s,.6);
+}
+function roadside(hz,vx,o={}){ // road running away to a vanishing point
+  sky([C.sky0,C.sky1,C.sky2,C.sky2],0,hz);stars(0,0,hz-30);
+  if(o.moon!==false)moon(o.mx||262,o.my||58);
+  P(C.hill2,[-5,hz-14,40,hz-26,96,hz-12,150,hz-30,220,hz-15,280,hz-28,330,hz-10,330,hz+4,-5,hz+4],{w:1});
+  box(C.grass,0,hz,W,H-hz);
+  P(C.road,[vx-7,hz,vx+7,hz,vx+250,H+10,vx-230,H+10]);
+}
+function hud(){
+  const s=spots();
+  // mute
+  const mx=W-24,my=9;box(C.ink,mx-4,my-3,24,19);
+  P(C.dim,[mx,my+4,mx+4,my+4,mx+9,my,mx+9,my+12,mx+4,my+8,mx,my+8],{w:0,j:0});
+  if(S$.muted)L(C.red,[mx+11,my+2,mx+17,my+10],2,0);else{L(C.dim,[mx+12,my+3,mx+12,my+9],1,0);L(C.dim,[mx+15,my+1,mx+15,my+11],1,0)}
+  const n=Object.keys(S.clues).length;if(n&&view&&view.count!==false)T('CLUES '+n+'/5',8,8,C.dim,1,99,C.ink);
+  if(D||K||busy)return;
+  s.forEach((q,i)=>{
+    const on=i===sel;
+    if(q.row){ // question / choice rows
+      box(on?C.blueD:C.ink,q.x,q.y,q.w,q.h);if(on)box(C.amber,q.x,q.y,3,q.h);
+      T(q.text,q.mid?q.x+(q.w-q.text.length*8)/2:q.x+10,q.y+(q.h-13)/2,q.done&&!on?C.dim:C.text);return;
+    }
+    if(q.back){box(on?C.blueD:C.ink,q.x,q.y,q.w,q.h);T('< BACK',q.x+10,q.y+(q.h-13)/2,on?C.text:C.dim);return}
+    const c=on?C.amber:C.dim,t=on?9:5,p=on&&!calm.matches?Math.round(Math.sin(now*6)):0,x0=q.x-p,y0=q.y-p,x1=q.x+q.w+p,y1=q.y+q.h+p;
+    for(const[x,y,a,b]of[[x0,y0,1,1],[x1,y0,-1,1],[x0,y1,1,-1],[x1,y1,-1,-1]])for(const[k,d]of[[C.ink,1],[c,0]]){
+      box(k,Math.min(x,x+a*t)+d,y+d-1,t,2);box(k,x+d-1,Math.min(y,y+b*t)+d,2,t)}
+  });
+  const cur=s[sel];
+  if(cur&&!cur.row&&!cur.back){const l=cur.label,w=l.length*8+16;box(C.ink,W-w-4,372,w,24);T(l,W-w+4,378,C.amber)}
+}
+function dialog(){
+  if(!D)return;
+  D.n=Math.min(D.text.length,D.n);
+  const y=306;box(C.ink,0,y,W,H-y);L(C.dim,[0,y,W,y],2);
+  if(D.who){T(D.who,14,y+10,C.amber)}
+  let left=Math.floor(D.n);const c=D.who?C.text:C.dim;
+  D.lines.forEach((l,i)=>{T(l,14,y+(D.who?30:20)+i*17,c,1,left);left-=l.length+1;if(left<0)left=0});
+  if(D.n>=D.text.length&&(now%1)<.6)P(C.amber,[W-20,H-16,W-10,H-16,W-15,H-9],{w:0,j:0});
+}
+function clueCard(){
+  if(!K)return;const t=now-K.t,h=Math.min(1,t*4)*62;
+  box(C.black,0,186-h,W,h*2);if(h<50)return;
+  L(C.redD,[0,124,W,124],2);L(C.redD,[0,248,W,248],2);
+  TC('CLUE FOUND',W/2,144,C.amber,2,C.redD);
+  if(t>.6)wrap(K.text,36).forEach((l,i)=>TC(l,W/2,190+i*18,C.text));
+  if(t>1.4&&(now%1)<.6)P(C.amber,[W/2-5,232,W/2+5,232,W/2,239],{w:0,j:0});
+}
+
+// ---------------------------------------------------------------- 6 views
+const backTo=(v,step=true)=>({x:4,y:366,w:78,h:32,label:'Back',back:true,act:()=>go(v,step)});
+const Q=[
+  ['What do you mean, no power?',[['DRIVER','No power.'],['DRIVER',"The engine's been getting it."]]],
+  ['When did it start?',[['DRIVER','October.'],['DRIVER','Every day but Sunday. Not on federal holidays.']]],
+  ['Did you check the oil?',[['DRIVER','I started to.'],['DRIVER','I ran out of arm.']]],
+  ['How many miles on it?',[['DRIVER','Less than this morning.'],['DRIVER',"I'd like to finish the route before it runs out."]]],
+  ['Does it make a noise?',[['DRIVER','A little door.'],['DRIVER','Then the little door again.']]]
+];
+const VIEWS={
+  title:{title:'Dead Letter Office',count:false,spots:()=>[{x:40,y:296,w:240,h:44,label:'Answer the phone',row:true,mid:true,text:'ANSWER THE PHONE',act:()=>{resolveEnd()}}],
+    draw(){
+      roadside(236,160,{mx:250,my:150});
+      push(0,0);pole(40,300,190);pole(118,250,60);wire(40,120,118,194,14);wire(54,120,126,194,14);pop();
+      mailTruck(186,252,.16,{hazard:true});
+      TC('DEAD LETTER',160,44,C.text,3,C.redD);TC('OFFICE',160,86,C.text,3,C.redD);
+      TC('NIGHT SHIFT',160,136,C.dim);
+    }},
+
+  // One long strip: the driver at the left, the mechanic at the right.
+  call:{title:'A phone call',count:false,spots:()=>[],draw(){
+    const p=A.pan,X=1040;
+    sky([C.sky0,C.sky1,C.sky2],0,290);stars(p,0,200);moon(470-p*.35,64);
+    push(-p*.5,0);P(C.hill2,[-20,262,80,226,190,256,330,214,450,250,600,220,760,252,900,226,980,262,980,310,-20,310],{w:1});pop();
+    box(C.grass,0,288,W,H);
+    push(-p,0);
+    P(C.road,[-20,326,1400,326,1400,410,-20,410]);for(let i=0;i<14;i++)R(C.line,i*104,360,46,4,{w:0});
+    for(let i=0;i<6;i++){const a=330+i*140;if(a-p>-160&&a-p<480){pole(a,304,196);wire(a-14,112,a+126,112,22);wire(a+16,112,a+156,112,22)}}
+    // mailbox field, a fence, nothing else
+    for(let i=0;i<9;i++){const a=360+i*66;if(a-p>-30&&a-p<350){R(C.brownD,a,288,5,30,{w:1});if(i%4===1){P(C.steelD,[a-9,274,a-4,268,a+12,268,a+15,274,a+15,288,a-9,288]);R(C.red,a+13,262,3,14,{w:1})}}}
+    if(p<330){ // driver, in the cab of the mail truck, side on
+      P(C.white,[-30,54,268,54,286,72,296,212,330,228,336,318,-30,318]);
+      R(C.blue,-20,262,350,12,{w:0});R(C.red,-20,278,350,5,{w:0});
+      P(C.amberD,[42,82,238,82,248,214,42,214]);P(C.amber,[60,84,220,84,200,120,80,120],{w:0,a:.25});
+      const o=clip;clip=[Math.max(0,42-p),84,Math.max(0,Math.min(W,246-p)),213];
+      push(142,176,.96);bust('DRIVER',{talk:D&&D.who==='DRIVER'&&D.n<D.text.length,look:3});
+      P(C.dark,[28,-52,40,-52,44,-4,32,-2]);P(C.skin,[30,-34,48,-30,50,-12,34,-10]);pop();
+      clip=o;L(C.ink,[42,82,238,82,248,214,42,214,42,82],3);
+      E(C.dark,238,318,30,30);E(C.steelD,238,318,13,13);
+      R(blink()?C.amber:C.amberD,314,236,14,16);if(blink())glow(C.amber,321,244,46,46,.5);
+    }
+    if(p>700){ // mechanic, in the tow truck, under the only lamp
+      R(C.dark2,X+300,20,7,300);R(C.dark2,X+214,20,90,6);R(C.steelL,X+206,22,28,8);if(!S.lampsOut)glow(C.yellow,X+220,120,150,190,.22);
+      P(C.redD,[X-60,238,X+60,238,X+60,318,X-60,318]);L(C.ink,[X-40,238,X-70,110],6);L(C.steelD,[X-40,238,X-70,110],3);L(C.ink,[X-70,110,X-72,200],1);
+      P(C.red,[X+30,52,X+226,52,X+250,206,X+318,220,X+326,318,X+30,318]);
+      T('U.S.P.S.  RECOVERY',X-p+60,266,C.paper);T('UNIT 9',X-p+60,284,C.paperS);
+      P(C.glass,[X+58,74,X+212,74,X+228,206,X+58,206]);
+      const o=clip;clip=[Math.max(0,Math.ceil(X+59-p)),76,Math.max(0,Math.min(W,X+226-p)),205];
+      push(X+140,166,.92);const sg=A.sigh;bust('MECHANIC',{talk:D&&D.who==='MECHANIC'&&D.n<D.text.length,closed:sg>.25,drop:sg>0?(sg<.3?-sg*14:(sg-.3)*22):0,look:-2});
+      if(A.phone<.5){P(C.dark,[-42,-54,-30,-52,-33,-2,-46,-6]);P(C.skin2,[-50,-34,-32,-36,-33,-12,-52,-10])}pop();
+      if(sg>.35&&sg<1)for(let i=0;i<5;i++){const t=(sg-.35)*1.5;E(C.whiteS,X+146+t*(16+i*13),160+i%2*7+t*6-i*2,4+t*(9+i*2),3+t*(6+i),{w:0,a:Math.max(0,.34-t*.3)})}
+      clip=o;L(C.ink,[X+58,74,X+212,74,X+228,206,X+58,206,X+58,74],3);
+      E(C.dark,X+232,320,34,34);E(C.steelD,X+232,320,14,14);R(C.steelL,X+36,222,18,6);
+      R(C.amberD,X+100,40,50,13);
+    }
+    pop();
+  }},
+
+  drive:{title:'Route 9',count:false,spots:()=>[],draw(){
+    const hz=178,vx=160+Math.sin(now*.4)*4,d=A.dist;
+    roadside(hz,vx,{mx:70,my:52});
+    P(C.road2,[vx-6,hz+2,vx+6,hz+2,vx+170,310,vx-150,310],{w:0});glow(C.yellow,vx+4,292,160,92,.24);
+    for(let i=0;i<9;i++){const z=((i-d*9)%9+9)%9+.35,y=hz+130/z,w=9/z;if(y<330)P(C.line,[vx-w/2,y,vx+w/2,y,vx+w*.7,y+26/z,vx-w*.7,y+26/z],{w:0,j:.2})}
+    for(let i=11;i>=0;i--){const z=((i-d*4.5)%12+12)%12+.45,s=1/z,side=i%2?1:-1,x=vx+side*250*s,y=hz+130*s;if(s>1.7)continue;
+      push(x,y,s);if(i%3===0){pole(0,4,240)}else if(i%3===1){R(C.brownD,-3,-46,7,48);P(C.steelD,[-14,-66,-8,-74,12,-74,16,-66,16,-46,-14,-46]);R(C.red,14,-78,4,18)}
+      else{P(C.hill,[-34,0,-20,-90,0,-170,22,-92,36,0]);}pop()}
+    if(A.near>0)mailTruck(vx+46*A.near+4,hz+4+A.near*62,.05+A.near*.33,{hazard:true});
+    // dash, wheel, a pine-tree air freshener
+    const o=Math.sin(now*2.1)*4;L(C.ink,[160,0,160+o,44],1);P(C.green,[160+o,42,174+o,74,163+o,74,163+o,80,157+o,80,157+o,74,146+o,74]);
+    P(C.dark,[-5,-5,20,-5,10,300,-5,330]);P(C.dark,[325,-5,300,-5,310,300,325,330]);R(C.beanieD,-5,-6,330,14);
+    P(C.dark2,[-5,306,60,290,260,290,325,306,325,405,-5,405]);
+    E(C.black,100,390,86,82,{n:26});E(C.dark2,100,390,72,68,{n:24});R(C.black,30,376,140,12);
+    for(const a of[34,142]){E(C.skin2S,a,344,17,13);L(C.ink,[a-6,335,a-6,350],1);L(C.ink,[a+3,334,a+3,350],1)}
+    R(C.black,206,318,86,34);T('2:41 AM',221,328,C.green);
+    if(A.card>0){box(C.ink,64,96,192,42);TC('ROUTE 9',160,102,C.text);TC('NOTHING FOR MILES',160,119,C.dim)}
+  }},
+
+  road:{title:'The road',
+    enter(){amb({wind:.2})},
+    spots:()=>[{x:52,y:138,w:140,h:158,label:'Walk up to the truck',act:()=>go('front')},{x:222,y:182,w:62,h:134,label:'Talk to the driver',act:()=>go('talk')}],
+    draw(){
+      roadside(184,196,{mx:40,my:54});
+      push(0,0);pole(288,206,110);pole(238,192,44);wire(302,102,248,152,8);wire(274,102,228,152,8);pop();
+      if(!S.lampsOut)glow(C.yellow,150,318,190,80,.17);
+      if(A.truckS>.03)mailTruck(A.truckX,290-(.56-A.truckS)*184,A.truckS,{hazard:!A.lights&&!S.lampsOut,lights:A.lights,hood:S.hood&&!A.lights,cab:A.lights});
+      if(!A.gone)figure(252,310,1.14,S.neg&&!S.negTalk);
+      for(let i=0;i<26;i++){const x=h1(i+400)*W,y=336+h1(i+900)*60;if(x<20||x>240)L(C.grass2,[x,y,x+2,y-7],1)}
+    }},
+
+  talk:{title:'The driver',
+    async arrive(){
+      if(!S.intro){S.intro=true;await run(async()=>{await say('MECHANIC','You called.');await say('DRIVER','The engine is getting no power.')})}
+      else if(S.neg&&!S.negTalk){S.negTalk=true;await run(async()=>{await say('DRIVER','It went under.');await say('DRIVER',"That's all right. It's done that before. Later.")})}
+      else if(S.flag&&!S.flagTalk){S.flagTalk=true;await run(async()=>{await say('DRIVER',"That was the little door.")})}
+    },
+    spots:()=>[...Q.map((q,i)=>({x:8,y:218+i*29,w:304,h:27,row:true,key:String(i+1),label:q[0],text:(i+1)+'  '+q[0],done:S.asked[i],
+      act:async()=>{await say('MECHANIC',q[0]);for(const[a,b]of q[1])await say(a,b);S.asked[i]=1;
+        if(Object.keys(S.asked).length===5&&!S.allAsked){S.allAsked=1;await say('DRIVER',"I'll be here.")}}})),backTo('road')],
+    draw(){
+      sky([C.sky0,C.sky1,C.sky2],0,190);stars(0,0,120);box(C.grass,0,186,W,H);
+      const lift=busy||D?0:-26;
+      mailTruck(18,292,1.05,{hazard:true,hood:S.hood});
+      push(188,176+lift,1.36);bust('DRIVER',{talk:D&&D.who==='DRIVER'&&D.n<D.text.length,look:S.neg?3:0});pop();
+      if(blink())glow(C.amber,110,170,120,120,.16);
+      if(!busy&&!D)box(C.black,0,212,W,H);
+    }},
+
+  front:{title:'The front of the truck',
+    enter(){amb({wind:.14,hum:.02})},
+    spots:()=>[S.hood?{x:62,y:226,w:196,h:66,label:'Look at the engine',act:()=>go('engine')}
+        :{x:62,y:222,w:196,h:70,label:'Open the hood',act:async()=>{sfx.creak();await wait(.35);S.hood=true;await wait(.7);await go('engine')}},
+      {x:62,y:S.hood?84:112,w:196,h:S.hood?66:100,label:'Climb into the cab',act:()=>go('cab')},backTo('road')],
+    draw(){
+      sky([C.sky0,C.sky1,C.sky2],0,290);stars(0,0,200);box(C.road,0,320,W,H);box(C.grass,0,286,W,34);
+      glow(C.yellow,160,230,210,190,.12);mailTruck(160,358,1.13,{hazard:true,hood:S.hood});
+    }},
+
+  engine:{title:'The engine',
+    enter(){amb({wind:.05,hum:.05})},
+    spots:()=>[
+      {x:92,y:92,w:62,h:56,label:'Upper gasket head',act:()=>go('gasket',false)},
+      {x:206,y:78,w:44,h:92,label:S.out?'Dipstick':'Pull the dipstick',act:()=>go('dip',false)},
+      {x:112,y:212,w:90,h:56,label:'Brass slot',act:()=>go('slot',false)},
+      {x:14,y:170,w:72,h:76,label:'Battery',act:async()=>{await say(null,'12.6 volts.');await say('MECHANIC','Battery\'s fine.')}},
+      backTo('front')],
+    draw(){
+      clear(C.black);P(C.dark2,[-5,-5,325,-5,325,60,286,72,34,72,-5,60]);
+      P(C.whiteD,[-5,-5,18,40,8,330,-5,405]);P(C.whiteD,[325,-5,302,40,312,330,325,405]);
+      P(C.dark,[24,74,296,74,306,350,14,350]);
+      L(C.ink,[250,64,276,110,272,200,236,250],9);L(C.steelD,[250,64,276,110,272,200,236,250],5);
+      P(C.steelD,[84,160,236,160,248,330,72,330]);P(C.dark2,[200,160,236,160,248,330,214,330],{w:0});
+      for(const x of[94,226]){for(let y=180;y<320;y+=36)E(C.steelL,x,y,4,4,{w:1})}
+      P(C.steel,[76,122,240,122,246,164,70,164]);for(let i=84;i<240;i+=13)L(C.steelD,[i,146,i,160],2);
+      P(C.rust,[70,74,230,74,238,124,64,124]);for(let i=166;i<226;i+=14)L(C.redD,[i,82,i+2,116],3);L(C.brass,[72,88,86,88],3);
+      E(C.paper,122,120,21,21);E(C.steelD,122,120,25,25,{w:0,a:0});L(C.red,[122,120,122+Math.cos(-2.4+(S.clues.gasket?3.3:.5))*15,120+Math.sin(-2.4+(S.clues.gasket?3.3:.5))*15],2);E(C.ink,122,120,2,2,{w:0});
+      // dipstick handle
+      R(C.steelD,223,128,10,42);
+      if(!S.out){L(C.yellowD,[228,130,228,112],5);E(C.yellow,228,98,15,15);E(C.rust,228,98,7,7)}
+      else E(C.black,228,128,6,4);
+      // battery
+      R(C.dark2,18,184,64,58);R(C.steelD,18,176,64,12);R(C.red,26,168,9,9);R(C.blue,62,168,9,9);T('12V',38,208,C.dim);L(C.red,[30,168,34,136,66,130],3);L(C.ink,[66,168,70,150,84,170],3);
+      // fan and belt
+      L(C.ink,[110,322,160,282,212,322],7);E(C.dark,160,318,38,36);E(C.steel,160,318,16,15);for(let i=0;i<5;i++){const a=i*1.257+.3;L(C.steelD,[160+Math.cos(a)*14,318+Math.sin(a)*14,160+Math.cos(a)*32,318+Math.sin(a)*30],5)}
+      // the slot
+      R(C.brass,116,218,82,40);R(C.brassD,126,232,62,13);T('ENGINE',134,218,C.brownD);L(C.steelL,[204,254,204,232],3);
+      if(S.flag)R(C.red,204,206,16,13);else R(C.redD,206,246,16,12);
+      glow(C.yellow,150,170,170,150,.1);
+    }},
+
+  gasket:{title:'Upper gasket head',
+    async arrive(){
+      if(S.clues.gasket)return;
+      await run(async()=>{A.temp=60;const t=setBeat(()=>sfx.tick(),.22);await tween('temp',241,3.4,true);t();await wait(.8,true);await clue('gasket','UPPER GASKET HEAD: 241 DEGREES')});
+    },
+    spots:()=>[backTo('engine',false)],
+    draw(){
+      clear(C.dark);P(C.rust,[-5,-5,325,-5,325,92,-5,104]);for(let i=10;i<320;i+=36)L(C.redD,[i,-4,i+3,82],6);
+      P(C.steel,[-5,104,325,92,325,330,-5,336]);P(C.steelD,[-5,330,325,324,325,405,-5,405]);
+      for(const[x,y]of[[24,128],[296,124],[24,300],[296,296]]){E(C.steelL,x,y,13,13);L(C.ink,[x-7,y-4,x+7,y+4],3)}
+      E(C.steelD,160,206,96,96);E(C.paper,160,206,84,84);
+      for(let i=0;i<=10;i++){const a=-3.93+i*.471,c=Math.cos(a),s=Math.sin(a);L(C.paperInk,[160+c*(i%5?72:66),206+s*(i%5?72:66),160+c*79,206+s*79],2,.3)}
+      TC('0',114,250,C.paperInk);TC('300',205,250,C.paperInk);TC('DEGREES',160,170,C.paperInk);
+      const v=S.clues.gasket||A.temp>240?241:A.temp;TC(String(Math.round(v)),160,232,C.red,2);
+      const a=-3.93+v/300*4.71+(calm.matches?0:Math.sin(now*23)*.008);L(C.red,[160-Math.cos(a)*14,206-Math.sin(a)*14,160+Math.cos(a)*66,206+Math.sin(a)*66],4,.4);E(C.ink,160,206,7,7);
+      R(C.brass,78,312,164,22);TC('UPPER GASKET HEAD',160,316,C.brownD);
+    }},
+
+  dip:{title:'The dipstick',
+    enter(){A.cam=dipCam();amb({wind:.12})},
+    spots(){return S.out?[backTo('engine',false)]:[{x:104,y:dipBase()-44,w:112,h:76,label:'Hold to pull',hold:true,
+        press(){S.pull=Math.min(20,S.pull+.25);sfx.tick()},drag(dy){if(dy>0)S.pull=Math.min(20,S.pull+dy*.02)},release(){bed('drag',0)}},
+      ...(S.pull<.3?[backTo('engine',false)]:[{...backTo('engine',false),act:async()=>{S.pull=0;sfx.clunk();await go('engine',false)}}])]},
+    update(dt){
+      if(S.out||busy)return;
+      const on=holding&&holding.hold;
+      if(on){S.pull=Math.min(20,S.pull+dt*(1.7+S.pull*.09));bed('drag',.16,420+S.pull*70+Math.sin(now*9)*60)}
+      A.cam+=(dipCam()-A.cam)*Math.min(1,dt*6);
+      if(S.pull>10.5&&!S.crow){S.crow=1;sfx.crow()}
+      if(S.pull>=20){S.out=true;run(pulledOut)}
+    },
+    draw(){
+      const cam=A.cam,f=40; // 40px to the foot. World y=0 is the road.
+      sky([C.sky0,C.sky0,C.sky1,C.sky2],-1000-cam,0-cam);stars(0,0,Math.max(0,Math.min(H,-60-cam)),70);moon(60,-900-cam,20);
+      push(0,-cam);
+      P(C.hill2,[-5,-40,70,-66,150,-34,240,-70,325,-44,325,4,-5,4],{w:1});box(C.grass,0,-cam,W,H);
+      if(cam>-820){wire(-10,-700,330,-690,16);wire(-10,-674,330,-662,16);
+        push(268,-680);const lk=S.pull>13?1:-1;P(C.ink,[-10,-8,-2,-16,8,-12,16,2,4,0,-6,0],{ink:C.sky3,w:1});E(C.ink,lk*4-4,-19,6,6,{ink:C.sky3,w:1});P(C.ink,[lk*4-4+lk*5,-21,lk*4-4+lk*12,-18,lk*4-4+lk*5,-16],{w:0});box(C.amber,ox+lk*7-5,oy-21,2,2);pop()}
+      box(C.road,0,14-cam,W,H);
+      if(cam>-690)mailTruck(160,8,1.2,{hood:true,hazard:true});
+      if(S.out&&cam>-420)figure(48,34,1.9,false);
+      // the stick
+      const base=-122,top=base-S.pull*f,x=160;
+      R(C.steelL,x-4,top,9,base-top+2,{j:.4});box(C.steelD,x+2,top-cam,2,base-top);
+      for(let n=0;n<=20;n++){const y=top+(20-n)*f;if(y>base)continue;L(C.ink,[x-4,y,x+(n%5?2:5),y],1,0);if(n&&y-cam>-20&&y-cam<H)T(String(n),x+12,y-6-cam,C.dim,1,9,C.ink)}
+      for(const[n,t]of[[16.5,'NOTICE'],[11.5,'SECOND NOTICE'],[6.5,'FINAL NOTICE'],[2,'FULL'],[1,'ADD']]){const y=top+(20-n)*f;if(y<base-8){const w=t.length*8+10;R(C.paper,x-w-12,y-9,w,18,{w:1});T(t,x-w-7,y-7-cam,C.paperInk)}}
+      if(S.out){const y=top+18*f;R(C.black,x-4,y,9,base-y,{w:0});E(C.black,x,base+4+(now*30%40),2,3,{w:0})}
+      L(C.yellowD,[x,top,x,top-12],5);E(C.yellow,x,top-26,17,17);E(C.sky2,x,top-26,8,8);
+      // a gloved hand feeds it upward
+      const hb=holding?Math.sin(now*13)*7:0;
+      P(C.over,[x+26,base+4+hb,x+52,base-4+hb,x+130,base+150,x+70,base+160]);
+      P(C.brown,[x-13,base-20+hb,x+24,base-24+hb,x+42,base-2+hb,x+30,base+14+hb,x-9,base+12+hb]);for(let i=0;i<3;i++)L(C.brownD,[x-12,base-11+i*8+hb,x+8,base-12+i*8+hb],2);
+      pop();
+      box(C.ink,214,8,72,22);T(S.pull.toFixed(1).padStart(4)+' FT',222,13,C.amber);
+    }},
+
+  slot:{title:'The brass slot',
+    spots:()=>[{x:52,y:128,w:216,h:98,label:S.flag?'Open it':'Brass slot',act:async()=>{
+        if(!S.flag){sfx.tick();await say('MECHANIC','Shut.');return}
+        sfx.door();await wait(.5);await go('parcel',false)}},backTo('engine',false)],
+    draw(){
+      clear(C.steelD);for(const[x,y]of[[22,40],[298,40],[22,330],[298,330]])E(C.steelL,x,y,11,11);
+      P(C.dark2,[230,-5,325,-5,325,405,250,405],{w:0});
+      R(C.brass,40,92,240,168);for(const[x,y]of[[54,106],[266,106],[54,246],[266,246]])E(C.brassD,x,y,5,5);
+      TC('ENGINE',160,100,C.brownD,2);R(C.black,62,138,196,70);
+      if(S.flag){P(C.brassD,[62,138,258,138,250,160,70,160]);P(C.brown,[84,172,236,172,240,208,80,208]);L(C.paper,[160,172,160,208],3)}
+      else{R(C.brassD,62,138,196,70);R(C.brass,130,190,60,10)}
+      T('NO CIRCULARS',112,222,C.brownD);
+      L(C.ink,[296,250,296,130],8);L(C.steelL,[296,250,296,130],4);
+      if(S.flag)P(C.red,[296,112,266,112,266,136,296,136]);else P(C.redD,[296,236,266,236,266,258,296,258]);
+    }},
+
+  parcel:{title:'A parcel',
+    async arrive(){if(!S.opened)await run(async()=>{await wait(.6,true);await clue('parcel','ONE PARCEL. FOR THE ENGINE.')})},
+    spots:()=>S.opened?[
+        {x:20,y:312,w:280,h:36,row:true,key:'1',label:'Sign for it',text:'1  SIGN FOR IT',act:()=>decide('signed')},
+        {x:20,y:354,w:280,h:36,row:true,key:'2',label:'Return to sender',text:'2  RETURN TO SENDER',act:()=>decide('returned')}]
+      :[{x:46,y:104,w:228,h:168,label:'Open the parcel',act:openParcel},backTo('slot',false)],
+    draw(){
+      clear(C.dark);P(C.brownD,[-5,60,325,50,325,405,-5,405]);for(let i=90;i<400;i+=48)L(C.ink,[0,i,320,i-8],1);
+      const o=A.box;
+      if(o<.5){
+        P(C.brownD,[50,268,270,264,282,284,60,290]);P(C.brown,[46,108,270,104,272,266,50,270]);
+        L(C.paper,[46,150,270,146],3);L(C.paper,[230,105,232,266],3);
+        P(C.paper,[64,162,216,159,218,250,66,254]);
+        T('TO:   ENGINE',74,170,C.paperInk);T('FROM: ----',74,186,C.paperInk);T('CONTENTS:',74,206,C.paperInk);T('NO POWER',74,222,C.red,1);T('1 EA.',154,222,C.paperInk);
+        R(C.blue,196,114,24,26);T('0',204,120,C.paper);
+      }else{
+        P(C.brown,[30,86,84,118,84,232,34,266]);P(C.brown,[290,86,236,118,236,232,288,266]);
+        P(C.brown,[84,118,236,118,250,60,70,60]);P(C.brown,[84,232,236,232,256,290,64,290]);
+        R(C.black,84,118,152,114);P(C.dark,[104,136,216,136,216,214,104,214],{w:1});
+        // the meter, reading it
+        P(C.yellowD,[226,176,306,176,310,300,222,300]);R(C.green,236,188,62,30);T('0.0 V',246,196,C.ink);E(C.dark,266,252,19,19);L(C.paper,[266,252,266,238],3);
+        L(C.red,[240,176,214,150,170,172],3);L(C.ink,[252,176,226,136,146,176],3);
+      }
+      if(A.stamp>0){const k=1+(1-Math.min(1,A.stamp))*1.5,t=S.ending==='signed'?'SIGNED FOR':'RETURN TO SENDER';
+        push(160,176,k);R(C.paper,-t.length*8-12,-22,t.length*16+24,46,{ink:C.red,w:4});pop();if(A.stamp>=1)TC(t,160,164,C.red,2)}
+    }},
+
+  cab:{title:'The cab',
+    enter(){amb({hum:.04});S.odoOn=true},
+    spots:()=>[{x:166,y:206,w:104,h:62,label:'Odometer',act:()=>go('odo',false)},{x:22,y:236,w:112,h:92,label:'Delivery log',act:()=>go('log',false)},backTo('front')],
+    draw(){
+      sky([C.sky0,C.sky1,C.sky2],0,170);stars(0,0,120,40);box(C.grass,0,158,W,60);P(C.road,[140,158,154,158,330,230,60,230],{w:1});
+      if(!S.lampsOut){for(const x of[122,164])glow(C.yellow,x,160,44,26,.7);box(C.yellow,120,159,4,3);box(C.yellow,162,159,4,3)} // the tow truck, waiting
+      if(!S.neg)figure(256,206,.62,false); // the driver, outside. For now.
+      P(C.white,[-5,-5,325,-5,325,34,294,34,26,34,-5,44]);P(C.whiteS,[-5,40,26,34,12,196,-5,210]);P(C.whiteS,[325,40,294,34,308,196,325,210]);L(C.ink,[160,34,160,196],4);
+      P(C.steelD,[-5,204,325,190,325,405,-5,405]);P(C.steel,[-5,204,325,190,325,204,-5,220]);
+      R(C.dark,158,200,120,76);R(C.black,176,240,84,20);odoDrums(182,242,1);
+      L(C.steelL,[180,236,190,218,218,210,246,218,256,236],2);const n=-2.6-(S.neg?.3:0);L(C.red,[218,236,218+Math.cos(n)*22,236+Math.sin(n)*22],2);
+      E(null,218,366,104,96,{w:9,ink:C.ink,n:26});E(null,218,366,104,96,{w:5,ink:C.dark2,n:26});R(C.dark2,206,300,24,110);
+      // mail tray and log
+      P(C.whiteD,[8,252,144,244,150,372,4,384]);for(let i=0;i<8;i++)R(i%3?C.paper:C.paperS,14+i*16,238+h1(i)*10,13,34,{w:1});
+      P(C.brown,[24,268,128,260,134,322,30,332]);P(C.paper,[32,274,122,267,127,316,36,325],{w:1});for(let i=0;i<4;i++)L(C.paperS,[40,286+i*9,116,280+i*9],1);
+      glow(C.amber,160,30,170,90,.12);
+    }},
+
+  odo:{title:'The odometer',
+    enter(){amb({hum:.05});S.odoOn=true},
+    spots:()=>[{x:92,y:268,w:136,h:96,label:'Hold the accelerator',hold:true,press(){sfx.clunk()},release(){bed('spin',0)}},backTo('cab',false)],
+    update(dt){
+      const on=!!(holding&&holding.hold);A.pedal+=((on?1:0)-A.pedal)*Math.min(1,dt*(on?1.6:4));
+      if(A.pedal>.02){S.odo-=dt*A.pedal*A.pedal*7;bed('spin',.05*A.pedal,18+A.pedal*60)}
+      if(S.odo<=-1&&!S.clues.odometer&&!busy)run(async()=>{A.pedal=0;bed('spin',0);await wait(.5);await clue('odometer','ODOMETER: 1 MILE BELOW ZERO')});
+    },
+    draw(){
+      clear(C.steelD);P(C.steel,[-5,-5,325,-5,325,22,-5,28]);R(C.dark,18,34,284,220);
+      E(C.black,160,146,122,100,{n:28});
+      for(let i=0;i<=8;i++){const a=-3.0+i*.34,c=Math.cos(a),s=Math.sin(a);L(C.white,[160+c*104,150+s*82,160+c*114,150+s*91],3,.3);if(i%2===0)TC(String(i*10),160+c*88,146+s*68,C.dim)}
+      TC('MPH',160,104,C.dim);
+      const a=-3.0-A.pedal*.62+(calm.matches?0:Math.sin(now*31)*.012*A.pedal);L(C.red,[160,150,160+Math.cos(a)*92,150+Math.sin(a)*74],4,.4);E(C.steelD,160,150,10,10);
+      R(C.steelD,48,174,226,48);box(C.black,54,180,214,36);odoDrums(58,184,2);TC('MILES',160,228,C.dim);
+      const y=A.pedal*10;P(C.black,[70,254,250,254,262,405,58,405],{w:0});P(C.dark2,[102,272+y,218,272+y,226,360+y,94,360+y]);for(let i=0;i<5;i++)L(C.black,[108,286+i*15+y,212,286+i*15+y],4);
+    }},
+
+  log:{title:'The delivery log',
+    async arrive(){if(!S.clues.log)await run(async()=>{await wait(1.6,true);await clue('log','62 PARCELS TO THE SAME ADDRESS')})},
+    spots:()=>[backTo('cab',false)],
+    draw(){
+      clear(C.dark2);P(C.brown,[14,20,304,14,310,362,10,362]);P(C.paper,[28,44,292,40,296,350,24,350]);R(C.steelL,120,14,80,24);
+      TC('DELIVERY LOG',160,52,C.paperInk);T('DATE    TO       PCS SIGNED',46,76,C.paperInk);L(C.paperInk,[40,92,282,91],1);
+      ['DEC 18','DEC 19','DEC 21','DEC 22','DEC 23','DEC 24','DEC 26'].forEach((d,i)=>{const y=100+i*27;T(d,46,y,C.paperInk);T('ENGINE    1',110,y,C.paperInk);
+        const p=[];for(let k=0;k<9;k++)p.push(214+k*6,y+7+(k%2?-5:4)*h1(i*20+k));L(C.black,p,2);E(C.black,264,y+9,3+h1(i)*2,3,{w:0});L(C.paperS,[40,y+19,282,y+18],1,.4)});
+      T('TOTAL TO DATE   62',46,298,C.paperInk);T('RETURNED         0',46,316,C.paperInk);
+    }},
+
+  sheet:{title:'Work order',count:false,spots:()=>[],draw(){
+    clear(C.dark);P(C.brownD,[-5,-5,325,-5,325,405,-5,405],{w:0});P(C.paper,[14,16,304,12,308,384,12,388]);
+    TC('WORK ORDER',160,28,C.paperInk,2);L(C.paperInk,[28,60,292,59],2);
+    const L_=[['VEHICLE','MAIL TRUCK 241'],['COMPLAINT','ENGINE IS GETTING'],['','NO POWER'],['MILES IN',S.odoIn.toFixed(1)],['MILES OUT',S.odo.toFixed(1)],['OIL','FULL. 20 FT.'],['GASKET','241'],['FOUND','ENGINE IS GETTING'],['','NO POWER'],['ACTION',S.ending==='signed'?'SIGNED FOR':'RETURNED']];
+    L_.forEach(([a,b],i)=>{if(A.sheet>i){T(a,30,72+i*25,C.brownD);T(b,122,72+i*25,C.paperInk)}});
+    if(A.sheet>=11){push(212,346);P(null,[-86,-18,84,-22,86,18,-84,22],{ink:C.red,w:3});pop();TC('NO FAULT FOUND',212,340,C.red)}
+  }},
+
+  tow:{title:'The tow truck',count:false,spots:()=>A.over?[{x:60,y:330,w:200,h:44,row:true,label:'Start again',mid:true,text:'START AGAIN',act:()=>resolveEnd()}]:[],draw(){
+    sky([C.sky0,C.sky1,C.sky2],0,240);stars(0,0,200);moon(52,60);box(C.grass,0,232,W,H);
+    P(C.dark,[-5,-5,325,-5,325,26,40,26,20,230,-5,230]);P(C.dark2,[-5,250,325,240,325,405,-5,405]);
+    const sg=A.sigh;push(164,206,1.4);bust('MECHANIC',{talk:D&&D.who==='MECHANIC'&&D.n<D.text.length,closed:sg>.25||A.over,drop:sg>0?(sg<.3?-sg*14:(sg-.3)*18):0,look:0});
+    if(A.phone){P(C.dark,[-44,-54,-32,-52,-35,-2,-48,-6]);P(C.skin2,[-52,-34,-34,-36,-35,-12,-54,-10])}pop();
+    if(A.over){box(C.black,0,300,W,H);TC('DEAD LETTER OFFICE',160,308,C.dim)}
+  }}
+};
+
+const dipCam=()=>Math.min(-330,-122-S.pull*40-120);
+const dipBase=()=>{const y=-122-A.cam;return Math.min(320,Math.max(60,y))};
+// Mechanical drums. Below zero a minus sign rolls in on the left.
+function odoDrums(x,y,k){
+  const v=Math.min(99999.9,Math.abs(S.odo))*10,o=clip,w=k===1?11:34,h=k===1?15:28,g=k===1?11:34;
+  let carry=v%1,rest=Math.floor(v+1e-9);const cells=[];
+  for(let i=0;i<5;i++){const d=rest%10;cells.unshift(d+carry);carry=d===9?carry:0;rest=Math.floor(rest/10)}
+  const sign=Math.max(0,Math.min(1,-S.odo*4));
+  for(let i=0;i<6;i++){
+    const X=x+i*g,last=i===5;clip=[Math.max(o[0],X),y,Math.min(o[2],X+w-1),y+h];
+    box(last?C.paper:C.dark2,X,y,w-1,h);const c=last?C.paperInk:C.white,tx=X+(w-1-8*k)/2,ty=y+(h-13*k)/2;
+    if(i===0){if(sign>0)T('-',tx,ty-(1-sign)*h,C.red,k)}
+    else{const d=cells[i-1],n=Math.floor(d)%10,f=d-Math.floor(d);T(String(n),tx,ty+f*h,c,k);T(String((n+1)%10),tx,ty+f*h-h,c,k)}
+  }
+  clip=o;
+  if(k===2){const y1=y+27;for(let i=0;i<6;i++){box(C.ink,x+i*g+w-1,y,1,28)}box(C.ink,x,y1,204,1)}
+}
+// Repeats fn every s seconds of game time until the returned function is called.
+const beats=new Set();
+function setBeat(fn,s){const b={fn,s,t:now};beats.add(b);return()=>beats.delete(b)}
+
+// ---------------------------------------------------------------- 7 script
+async function pulledOut(){
+  bed('drag',0);sfx.clunk();
+  await wait(.8);await clue('dipstick','DIPSTICK: 20 FEET');
+  await wait(.4);await tween('cam',-330,6.5,true);await wait(.6);
+  await say('DRIVER',"That's farther than I got.");
+  await say('MECHANIC',"Oil's full.");
+}
+async function openParcel(){
+  sfx.paper();await wait(.4);A.box=1;S.opened=true;sfx.paper();await wait(1.2,true);
+  await say(null,'(Nothing in it. The meter reads zero.)');
+  await say('MECHANIC','No power.');
+  await say('MECHANIC',"It's getting it, all right.");
+}
+async function decide(how){
+  S.ending=how;A.stamp=.01;await tween('stamp',1,.16);sfx.stamp();await wait(1.6,true);resolveEnd();
+}
+async function sigh(){sfx.sigh();A.sigh=0;await tween('sigh',1,3.9);announce('The mechanic sighs.')}
+
+async function game(){
+  for(;;){
+    reset();D=K=null;view=VIEWS.title;amb({wind:.1});sel=-1;
+    await tween('fade',0,.6);
+    const ringer=setBeat(()=>sfx.ring(),4);
+    await new Promise(r=>resolveEnd=r);ringer();
+    busy++;
+    // the call
+    await tween('fade',1,.3);view=VIEWS.call;amb({wind:.14,hum:.03});await tween('fade',0,.7);await wait(.5,true);
+    await say('DRIVER','Hey.');
+    await say('DRIVER','The engine is getting no power.');
+    await wait(.7,true);amb({wind:.24});
+    await tween('pan',1040,6,true);await wait(1.8,true);
+    await sigh();await wait(.7);A.sigh=0;
+    await say('MECHANIC','No power.');
+    await say('DRIVER','All week.');
+    await wait(.8,true);await say('MECHANIC','Where are you.');
+    await say('DRIVER','By the truck.');
+    A.phone=1;await wait(.7,true);sfx.starter();await wait(1.6,true);
+    // the drive
+    await tween('fade',1,.5);view=VIEWS.drive;A.near=0;A.card=1;amb({road:.32,motor:.07,wind:.07});await tween('fade',0,.6);
+    const rolling=tween('dist',4.2,9,true);await wait(3,true);A.card=0;await wait(1.6,true);
+    tween('near',1,4.4,true);await rolling;amb({wind:.2,motor:.03});await wait(.6,true);
+    // the job
+    busy--;await go('road');
+    await new Promise(r=>resolveEnd=r);
+    busy++;
+    await tween('fade',1,.4);view=VIEWS.road;sel=-1;S.neg=S.odo<0;S.negTalk=true;amb({wind:.2});await tween('fade',0,.6);await wait(.8,true);
+    if(S.ending==='returned'){
+      sfx.starter();await wait(1.7,true);A.lights=1;amb({wind:.12,motor:.12});await wait(.8,true);
+      await say('MECHANIC','Is it getting any now.');
+      await say('DRIVER','No.');
+      A.gone=1;sfx.step();await wait(1,true);
+      S.odoOn=true;const m=S.odo;tween('truckX',184,5);const roll=tween('truckS',.02,5);await roll;A.truckS=0;S.odo=m-1.2;amb({wind:.2});await wait(1.2,true);
+      await say('MECHANIC','Backwards.');
+    }else{
+      sfx.dark();S.lampsOut=true;amb({wind:.05});await wait(2,true);
+      await say('DRIVER','You signed for it.');
+      await say('MECHANIC','Somebody has to.');
+    }
+    S.odoOn=false;
+    await tween('fade',1,.6);view=VIEWS.sheet;await tween('fade',0,.4);
+    for(let i=1;i<=10;i++){A.sheet=i;sfx.tick();await wait(.42,true)}
+    await wait(.6,true);A.sheet=11;sfx.stamp();announce('Work order. Complaint: engine is getting no power. Found: engine is getting no power. No fault found.');await wait(9,true);
+    // the next one
+    S.lampsOut=false;await tween('fade',1,.5);view=VIEWS.tow;amb({wind:.12,hum:.02});await tween('fade',0,.6);await wait(1.2,true);
+    sfx.ring();await wait(1.8,true);A.phone=1;await wait(.5,true);
+    await say('DRIVER',"Hey. It's the brakes.");
+    await say('DRIVER',"They're going.");
+    await wait(1,true);await say('MECHANIC','Going where.');
+    await say('DRIVER',"They won't say.");
+    await wait(.6,true);await sigh();A.phone=0;A.over=1;busy--;
+    announce('Dead Letter Office. Start again.');
+    await new Promise(r=>resolveEnd=r);
+    await tween('fade',1,.6);
+  }
+}
+
+// ---------------------------------------------------------------- loop
+let last=0,hz=false,nextBug=2,lastDraw=-1;
+function frame(ms){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.1,(ms-last)/1000||0);last=ms;now+=dt;if(busy||D||K)quiet=now;
+  for(let i=tweens.length;i--;){const t=tweens[i],p=t.s?Math.min(1,(now-t.t0)/t.s):1;A[t.k]=t.from+(t.to-t.from)*(p<.5?2*p*p:1-2*(1-p)*(1-p));if(p>=1){A[t.k]=t.to;tweens.splice(i,1);t.r()}}
+  for(let i=waits.length;i--;)if(now>=waits[i].t){const w=waits[i];waits.splice(i,1);w.r()}
+  for(const b of beats)if(now>=b.t){b.t=now+b.s;b.fn()}
+  if(D&&D.n<D.text.length){const a=Math.floor(D.n);D.n=Math.min(D.text.length,D.n+dt*38);if(D.who&&Math.floor(D.n)>a&&Math.floor(D.n)%3===0&&D.text[Math.floor(D.n)-1]!==' ')sfx.voice(D.who)}
+  // Parked, it still loses a tenth every couple of seconds.
+  const a=Math.floor(S.odo*10);if(S.odoOn&&!S.ending)S.odo-=dt*.045;
+  if(view&&view.update)view.update(dt);
+  if((view===VIEWS.odo||view===VIEWS.cab)&&Math.floor(S.odo*10)!==a)sfx.tick();
+  if(S.odo<0&&!S.neg){S.neg=true;if(view===VIEWS.odo)sfx.clunk()}
+  if(view&&/road|front|talk/.test(Object.keys(VIEWS).find(k=>VIEWS[k]===view))&&!A.lights&&!S.lampsOut){const b=blink();if(b!==hz){hz=b;sfx.hazard(b)}
+    if(now>nextBug){nextBug=now+1.2+Math.random()*3;sfx.cricket()}}
+  if(ms-lastDraw<30)return;lastDraw=ms; // draw at about 30 fps
+  boil=calm.matches?0:Math.floor(now*5)%3;seed=0;ox=oy=0;sc=1;clip=[0,0,W,H];stack.length=0;
+  if(view)view.draw();
+  if(S.lampsOut&&view===VIEWS.road)shade(C.black,.62);
+  if(view!==VIEWS.sheet)vignette();
+  shade(C.black,A.fade);
+  seed=90000;hud();dialog();clueCard();
+  cx2d.putImageData(img,0,0);
+}
+reset();game();requestAnimationFrame(frame);
+// Read-only peek for tests.
+window.DLO={get view(){return Object.keys(VIEWS).find(k=>VIEWS[k]===view)},get spots(){return spots().map(({x,y,w,h,label})=>({x,y,w,h,label}))},
+  get busy(){return !!(busy||D||K)},get line(){return K?'CLUE '+K.text:D?(D.who||'')+': '+D.text:''},get state(){return JSON.parse(JSON.stringify(S))},get audio(){return S$.ctx&&S$.ctx.state}};
+</script>
+</body>
+</html>
