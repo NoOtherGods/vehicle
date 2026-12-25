@@ -493,11 +493,11 @@ function clueCard(){
 // ---------------------------------------------------------------- 6 views
 const backTo=(v,step=true)=>({x:4,y:366,w:78,h:32,label:'Back',back:true,act:()=>go(v,step)});
 const Q=[
-  ['What do you mean, no power?',[['DRIVER','No power.'],['DRIVER',"The engine's been getting it."]]],
-  ['When did it start?',[['DRIVER','October.'],['DRIVER','Every day but Sunday. Not on federal holidays.']]],
-  ['Did you check the oil?',[['DRIVER','I started to.'],['DRIVER','I ran out of arm.']]],
-  ['How many miles on it?',[['DRIVER','Less than this morning.'],['DRIVER',"I'd like to finish the route before it runs out."]]],
-  ['Does it make a noise?',[['DRIVER','A little door.'],['DRIVER','Then the little door again.']]]
+  ['What do you mean, no power?',[['DRIVER',"I don't know."],['DRIVER',"That's just what it's getting."]]],
+  ['When did it start?',[['DRIVER','When did what start.'],['DRIVER',"October, maybe. I don't look at it."]]],
+  ['Did you check the oil?',[['DRIVER',"There's oil?"],['DRIVER','Nobody said anything about oil.']]],
+  ['How many miles on it?',[['DRIVER','Fewer than this morning.'],['DRIVER','You drive, you use them up. Same as any truck.']]],
+  ['Does it make a noise?',[['DRIVER','Just the little door.'],['DRIVER','They all have that.']]]
 ];
 const VIEWS={
   title:{title:'Dead Letter Office',count:false,spots:()=>[{x:40,y:296,w:240,h:44,label:'Answer the phone',row:true,mid:true,text:'ANSWER THE PHONE',act:()=>{resolveEnd()}}],
@@ -582,8 +582,8 @@ const VIEWS={
   talk:{title:'The driver',
     async arrive(){
       if(!S.intro){S.intro=true;await run(async()=>{await say('MECHANIC','You called.');await say('DRIVER','The engine is getting no power.')})}
-      else if(S.neg&&!S.negTalk){S.negTalk=true;await run(async()=>{await say('DRIVER','It went under.');await say('DRIVER',"That's all right. It's done that before. Later.")})}
-      else if(S.flag&&!S.flagTalk){S.flagTalk=true;await run(async()=>{await say('DRIVER',"That was the little door.")})}
+      else if(S.neg&&!S.negTalk){S.negTalk=true;await run(async()=>{await say('DRIVER','Oh, did it run out?');await say('DRIVER',"It does that. You just keep driving.")})}
+      else if(S.flag&&!S.flagTalk){S.flagTalk=true;await run(async()=>{await say('DRIVER',"That's just the little door.")})}
     },
     spots:()=>[...Q.map((q,i)=>({x:8,y:218+i*29,w:304,h:27,row:true,key:String(i+1),label:q[0],text:(i+1)+'  '+q[0],done:S.asked[i],
       act:async()=>{await say('MECHANIC',q[0]);for(const[a,b]of q[1])await say(a,b);S.asked[i]=1;
@@ -685,11 +685,13 @@ const VIEWS={
       R(C.steelL,x-4,top,9,base-top+2,{j:.4});box(C.steelD,x+2,top-cam,2,base-top);
       for(let n=0;n<=20;n++){const y=top+(20-n)*f;if(y>base)continue;L(C.ink,[x-4,y,x+(n%5?2:5),y],1,0);if(n&&y-cam>-20&&y-cam<H)T(String(n),x+12,y-6-cam,C.dim,1,9,C.ink)}
       for(const[n,t]of[[16.5,'NOTICE'],[11.5,'SECOND NOTICE'],[6.5,'FINAL NOTICE'],[2,'FULL'],[1,'ADD']]){const y=top+(20-n)*f;if(y<base-8){const w=t.length*8+10;R(C.paper,x-w-12,y-9,w,18,{w:1});T(t,x-w-7,y-7-cam,C.paperInk)}}
-      if(S.out){const y=top+18*f;R(C.black,x-4,y,9,base-y,{w:0});E(C.black,x,base+4+(now*30%40),2,3,{w:0})}
+      if(S.out){ // no oil on it anywhere, only dust coming off the end
+        for(let i=0;i<14;i++)box(i%3?C.paperS:C.rust,x-3+h1(i+60)*7,base-4-h1(i+80)*70-cam,1,2);
+        for(let i=0;i<7;i++){const t=(now*.35+h1(i+20))%1;box(C.paperS,x-9+h1(i)*20+Math.sin(now+i)*3,base+t*46-cam,1,1)}}
       L(C.yellowD,[x,top,x,top-12],5);E(C.yellow,x,top-26,17,17);E(C.sky2,x,top-26,8,8);
       // a gloved hand feeds it upward
-      const hb=holding?Math.sin(now*13)*7:0;
-      P(C.over,[x+26,base+4+hb,x+52,base-4+hb,x+130,base+150,x+70,base+160]);
+      const up=S.out?112:0,hb=(holding?Math.sin(now*13)*7:0)-up; // once it is out, grip higher so the bare end shows
+      P(C.over,[x+26,base+4+hb,x+52,base-4+hb,x+130,base+150,x+(up?84:70),base+160]);
       P(C.brown,[x-13,base-20+hb,x+24,base-24+hb,x+42,base-2+hb,x+30,base+14+hb,x-9,base+12+hb]);for(let i=0;i<3;i++)L(C.brownD,[x-12,base-11+i*8+hb,x+8,base-12+i*8+hb],2);
       pop();
       box(C.ink,214,8,72,22);T(S.pull.toFixed(1).padStart(4)+' FT',222,13,C.amber);
@@ -788,7 +790,7 @@ const VIEWS={
   sheet:{title:'Work order',count:false,spots:()=>[],draw(){
     clear(C.dark);P(C.brownD,[-5,-5,325,-5,325,405,-5,405],{w:0});P(C.paper,[14,16,304,12,308,384,12,388]);
     TC('WORK ORDER',160,28,C.paperInk,2);L(C.paperInk,[28,60,292,59],2);
-    const L_=[['VEHICLE','MAIL TRUCK 241'],['COMPLAINT','ENGINE IS GETTING'],['','NO POWER'],['MILES IN',S.odoIn.toFixed(1)],['MILES OUT',S.odo.toFixed(1)],['OIL','FULL. 20 FT.'],['GASKET','241'],['FOUND','ENGINE IS GETTING'],['','NO POWER'],['ACTION',S.ending==='signed'?'SIGNED FOR':'RETURNED']];
+    const L_=[['VEHICLE','MAIL TRUCK 241'],['COMPLAINT','ENGINE IS GETTING'],['','NO POWER'],['MILES IN',S.odoIn.toFixed(1)],['MILES OUT',S.odo.toFixed(1)],['OIL','NONE. 20 FT.'],['GASKET','241'],['FOUND','ENGINE IS GETTING'],['','NO POWER'],['ACTION',S.ending==='signed'?'SIGNED FOR':'RETURNED']];
     L_.forEach(([a,b],i)=>{if(A.sheet>i){T(a,30,72+i*25,C.brownD);T(b,122,72+i*25,C.paperInk)}});
     if(A.sheet>=11){push(212,346);P(null,[-86,-18,84,-22,86,18,-84,22],{ink:C.red,w:3});pop();TC('NO FAULT FOUND',212,340,C.red)}
   }},
@@ -828,8 +830,8 @@ async function pulledOut(){
   bed('drag',0);sfx.clunk();
   await wait(.8);await clue('dipstick','DIPSTICK: 20 FEET');
   await wait(.4);await tween('cam',-330,6.5,true);await wait(.6);
-  await say('DRIVER',"That's farther than I got.");
-  await say('MECHANIC',"Oil's full.");
+  await say('MECHANIC','Bone dry.');
+  await say('DRIVER','Is that good?');
 }
 async function openParcel(){
   sfx.paper();await wait(.4);A.box=1;S.opened=true;sfx.paper();await wait(1.2,true);
@@ -873,14 +875,14 @@ async function game(){
     if(S.ending==='returned'){
       sfx.starter();await wait(1.7,true);A.lights=1;amb({wind:.12,motor:.12});await wait(.8,true);
       await say('MECHANIC','Is it getting any now.');
-      await say('DRIVER','No.');
+      await say('DRIVER','Any what.');
       A.gone=1;sfx.step();await wait(1,true);
       S.odoOn=true;const m=S.odo;tween('truckX',184,5);const roll=tween('truckS',.02,5);await roll;A.truckS=0;S.odo=m-1.2;amb({wind:.2});await wait(1.2,true);
       await say('MECHANIC','Backwards.');
     }else{
       sfx.dark();S.lampsOut=true;amb({wind:.05});await wait(2,true);
-      await say('DRIVER','You signed for it.');
-      await say('MECHANIC','Somebody has to.');
+      await say('DRIVER','Is that better?');
+      await say('MECHANIC','No.');
     }
     S.odoOn=false;
     await tween('fade',1,.6);view=VIEWS.sheet;await tween('fade',0,.4);
