@@ -1,6 +1,19 @@
 # Dead Letter Office
 
-Night-shift mechanic for the U.S. Postal Service. Every complaint is literally true.
+Night-shift mechanic for the U.S. Postal Service. Every page is one file, with no build and no assets.
+
+## The game
+
+Open `nights.html`. Five nights, five complaints, three endings. Progress is saved in the browser.
+
+- Easy: two possible faults a night, and the game says what each reading means.
+- Realistic: four possible faults a night, raw readings, new parts that can be bad, tests that only work in the right conditions, and a six o'clock deadline.
+- A truck you leave broken comes back, and it changes the ending.
+- The trucks are 1988 Grumman LLVs (S-10 chassis, 2.5L throttle body injection, right-hand drive).
+- The brakes, underside, cab, engine and one face are 3D models built and lit in code (WebGL2). Without WebGL2 a drawn version is used.
+- To start a night with a given fault while testing: `#easy,n3,sw` or `#real,n5,ign`. Nights are `n1` to `n5`; the fault names are in `NIGHTS`.
+
+## First demo: No Power
 
 Open `index.html` in a browser. One file, no build, no assets.
 

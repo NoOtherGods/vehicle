@@ -1,0 +1,1625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DEAD LETTER OFFICE</title>
+<meta name="claude:search" content="Dead Letter Office. A creepy, deadpan mechanic game. Five nights, five real mail truck complaints, three endings, easy and realistic modes. Drawn and lit in code, played by touch, mouse or keyboard.">
+<style>
+html,body{margin:0;height:100%;background:#05060b;overflow:hidden;overscroll-behavior:none}
+body{display:flex;align-items:center;justify-content:center;position:fixed;inset:0}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none}
+#c{position:relative;z-index:1}
+#g{position:absolute;visibility:hidden;image-rendering:auto}
+#live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<canvas id="g" aria-hidden="true"></canvas>
+<canvas id="c" width="320" height="400" tabindex="0" role="application"
+ aria-label="Dead Letter Office. Arrow keys choose, Enter acts, Escape goes back, M mutes."></canvas>
+<div id="live" aria-live="polite"></div>
+<script>
+'use strict';
+/* =====================================================================
+   DEAD LETTER OFFICE
+   Five nights in a mail truck garage. One file. Everything is drawn, lit
+   and heard from code. The trucks are 1988 Grumman LLVs.
+   Keys: arrows choose, Enter acts, Esc back, 1-5 pick a row, M mute.
+   Testing: #easy,n3,sw or #real,n5,ign starts that night with that fault.
+   ===================================================================== */
+
+// ---------------------------------------------------------------- 1 screen
+const W=320,H=400;
+const cv=document.getElementById('c'),cx2d=cv.getContext('2d');
+const img=cx2d.createImageData(W,H),px=new Uint32Array(img.data.buffer);
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+
+function fit(){
+  const dpr=window.devicePixelRatio||1;
+  const s=Math.min(innerWidth/W,innerHeight/H)*dpr;
+  // Whole device pixels when that costs little; otherwise fill the screen.
+  const f=Math.floor(s),k=(f>=1&&f/s>0.86)?f:s;
+  cv.style.width=W*k/dpr+'px';cv.style.height=H*k/dpr+'px';
+  const g=document.getElementById('g');g.style.width=cv.style.width;g.style.height=cv.style.height;
+}
+addEventListener('resize',fit);fit();
+
+const hex=h=>{const n=parseInt(h.slice(1),16);return (0xff000000|((n&255)<<16)|(n&0xff00)|(n>>16))>>>0};
+const C={};
+for(const [k,v] of Object.entries({
+  ink:'#080a13',black:'#030409',sky0:'#0d1226',sky1:'#141b38',sky2:'#1f2a50',sky3:'#2e3a63',
+  hill:'#0e1427',hill2:'#121a30',grass:'#15231f',grass2:'#1c2e27',road:'#21253a',road2:'#2a2f47',line:'#a8935a',
+  white:'#b9c2d3',whiteS:'#8490ac',whiteD:'#596482',blue:'#2f4c86',blueD:'#223560',red:'#9c3a3f',redD:'#652a35',
+  glass:'#1b2947',glass2:'#2b3f66',amber:'#efa93f',amberD:'#7b4b26',yellow:'#e8cf62',yellowD:'#a3823a',
+  steel:'#69738c',steelD:'#434b63',steelL:'#98a3b8',dark:'#131725',dark2:'#1c2133',rust:'#7a4a38',
+  skin:'#b58d74',skinS:'#8a6358',skin2:'#a17a63',skin2S:'#74524a',hair:'#2d2430',uni:'#5b7299',uniD:'#3c4e74',
+  over:'#4d5a45',overD:'#343f35',beanie:'#7b3b36',beanieD:'#552a2d',paper:'#d3c9a8',paperS:'#a99d7e',paperInk:'#2a2836',
+  brown:'#8d6a46',brownD:'#5f4633',brass:'#c49a4a',brassD:'#7d5d30',moon:'#d9d6bd',text:'#dfe3ea',dim:'#7f8aa6',eye:'#e5e4d8',green:'#64a07a'
+})) C[k]=hex(v);
+
+let boil=0,seed=0;            // boil = which wobble frame, seed = per-shape counter
+let ox=0,oy=0,sc=1;           // drawing offset and scale
+let clip=[0,0,W,H];
+const stack=[];
+const push=(x,y,s=1)=>{stack.push([ox,oy,sc]);ox+=x*sc;oy+=y*sc;sc*=s};
+const pop=()=>{[ox,oy,sc]=stack.pop()};
+const h1=n=>{n=Math.imul(n^(n>>>15),0x2c1b3c6d);n=Math.imul(n^(n>>>12),0x297a2d39);return((n^(n>>>15))>>>0)/4294967296};
+const B4=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16);
+
+function clear(c){px.fill(c)}
+// Exact rectangle, screen space, no wobble.
+function box(c,x,y,w,h){
+  const x0=Math.max(clip[0],Math.round(x)),x1=Math.min(clip[2],Math.round(x+w));
+  const y0=Math.max(clip[1],Math.round(y)),y1=Math.min(clip[3],Math.round(y+h));
+  if(x1>x0)for(let j=y0;j<y1;j++)px.fill(c,j*W+x0,j*W+x1);
+}
+function mix(d,c,a){
+  const r=(d&255)+((c&255)-(d&255))*a,g=((d>>8)&255)+(((c>>8)&255)-((d>>8)&255))*a,b=((d>>16)&255)+(((c>>16)&255)-((d>>16)&255))*a;
+  return (0xff000000|(b<<16)|(g<<8)|r)>>>0;
+}
+function scan(p,fn){
+  const n=p.length/2;let y0=1e9,y1=-1e9;
+  for(let i=0;i<n;i++){const y=p[i*2+1];if(y<y0)y0=y;if(y>y1)y1=y}
+  y0=Math.max(clip[1],Math.floor(y0));y1=Math.min(clip[3]-1,Math.ceil(y1));
+  const xs=[];
+  for(let y=y0;y<=y1;y++){
+    xs.length=0;const yc=y+.5;
+    for(let i=0,j=n-1;i<n;j=i++){
+      const ay=p[i*2+1],by=p[j*2+1];
+      if((ay>yc)!==(by>yc))xs.push(p[i*2]+(yc-ay)/(by-ay)*(p[j*2]-p[i*2]));
+    }
+    xs.sort((a,b)=>a-b);
+    for(let k=0;k+1<xs.length;k+=2){
+      const a=Math.max(clip[0],Math.round(xs[k])),b=Math.min(clip[2],Math.round(xs[k+1]));
+      if(b>a)fn(y,a,b);
+    }
+  }
+}
+function stroke(c,x0,y0,x1,y1,w){
+  const m=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));
+  if(m>4000)return;
+  const n=Math.max(1,Math.ceil(m)),o=(w-1)/2;
+  for(let i=0;i<=n;i++){
+    const x=Math.round(x0+(x1-x0)*i/n-o),y=Math.round(y0+(y1-y0)*i/n-o);
+    for(let b=0;b<w;b++){const yy=y+b;if(yy<clip[1]||yy>=clip[3])continue;
+      for(let a=0;a<w;a++){const xx=x+a;if(xx>=clip[0]&&xx<clip[2])px[yy*W+xx]=c}}
+  }
+}
+// Transform, subdivide and jitter an outline so every edge looks hand ruled.
+function wob(pts,closed,j){
+  const out=[],n=pts.length/2,id=++seed;let k=0;
+  const J=(j===undefined?.85:j)*Math.min(1.2,.5+sc*.5);
+  const add=(x,y)=>{k++;const q=id*7919+k*131+boil*104729;out.push(x+(h1(q)-.5)*2*J,y+(h1(q+57)-.5)*2*J)};
+  for(let i=0;i<n;i++){
+    const x=ox+pts[i*2]*sc,y=oy+pts[i*2+1]*sc;add(x,y);
+    if(i===n-1&&!closed)break;
+    const m=(i+1)%n,x2=ox+pts[m*2]*sc,y2=oy+pts[m*2+1]*sc;
+    const d=Math.hypot(x2-x,y2-y),s=Math.min(24,Math.floor(d/22));
+    for(let q=1;q<=s;q++)add(x+(x2-x)*q/(s+1),y+(y2-y)*q/(s+1));
+  }
+  return out;
+}
+// P: filled polygon with wobbly outline. o: {w: outline width (0 none), ink, a: alpha, j: jitter}
+function P(fill,pts,o={}){
+  const p=wob(pts,true,o.j);
+  if(fill!==null){
+    if(o.a!==undefined)scan(p,(y,a,b)=>{for(let i=y*W+a,e=y*W+b;i<e;i++)px[i]=mix(px[i],fill,o.a)});
+    else scan(p,(y,a,b)=>px.fill(fill,y*W+a,y*W+b));
+  }
+  const w=o.w===undefined?2:o.w;
+  if(w)for(let i=0,n=p.length/2,ink=o.ink||C.ink;i<n;i++){const m=(i+1)%n;stroke(ink,p[i*2],p[i*2+1],p[m*2],p[m*2+1],w)}
+}
+function R(fill,x,y,w,h,o){P(fill,[x,y,x+w,y,x+w,y+h,x,y+h],o)}
+function E(fill,x,y,rx,ry,o={}){
+  const n=o.n||Math.max(8,Math.min(28,Math.round(Math.max(rx,ry)*sc/3)+7)),p=[];
+  for(let i=0;i<n;i++){const a=i/n*Math.PI*2;p.push(x+Math.cos(a)*rx,y+Math.sin(a)*ry)}
+  P(fill,p,{j:.5,...o});
+}
+function L(c,pts,w=2,j){const p=wob(pts,false,j);for(let i=0;i+3<p.length;i+=2)stroke(c,p[i],p[i+1],p[i+2],p[i+3],w)}
+// Dithered pool of light.
+function glow(c,x,y,rx,ry,a){
+  x=ox+x*sc;y=oy+y*sc;rx*=sc;ry*=sc;
+  const y0=Math.max(clip[1],Math.floor(y-ry)),y1=Math.min(clip[3],Math.ceil(y+ry)),x0=Math.max(clip[0],Math.floor(x-rx)),x1=Math.min(clip[2],Math.ceil(x+rx));
+  for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
+    const dx=(i-x)/rx,dy=(j-y)/ry,d=1-dx*dx-dy*dy;if(d<=0)continue;
+    const q=Math.floor(d*3+B4[(j&3)*4+(i&3)])/3;
+    if(q>0)px[j*W+i]=mix(px[j*W+i],c,Math.min(1,q)*a);
+  }
+}
+// Vertical dithered gradient through a list of colours.
+function sky(cols,y0,y1){
+  const n=cols.length-1;
+  for(let y=Math.max(clip[1],Math.floor(y0));y<Math.min(clip[3],y1);y++){
+    const t=Math.max(0,Math.min(.9999,(y-y0)/(y1-y0)))*n,k=Math.floor(t),f=t-k;
+    for(let x=clip[0];x<clip[2];x++)px[y*W+x]=f>B4[(y&3)*4+(x&3)]?cols[k+1]:cols[k];
+  }
+}
+const vig=new Float32Array(W*H);
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const dx=(x-W/2)/(W/2),dy=(y-H/2)/(H/2),d=Math.max(0,dx*dx*.55+dy*dy*.5-.42);
+  vig[y*W+x]=Math.floor(Math.min(1,d*1.6)*4+B4[(y&3)*4+(x&3)])/4*.5;
+}
+function vignette(){for(let i=0;i<px.length;i++)if(vig[i])px[i]=mix(px[i],C.black,vig[i])}
+function shade(c,a){if(a>=1)px.fill(c);else if(a>0)for(let i=0;i<px.length;i++)px[i]=mix(px[i],c,a)}
+
+// ---------------------------------------------------------------- 2 text
+// Glyphs: X11 misc-fixed 8x13 bold (public domain), 13 bytes each, ASCII 32-126.
+const FONT='0000000000000000000000000000181818181818180018180000006c6c6c6c000000000000000000006c6cfefe6cfefe6c6c000000107cd6d0f07c1e16d67c100000e6a6ec181830306ecace00000000000078cccc78cecc7e000000181818180000000000000000000c1830306060603030180c0000603018180c0c0c18183060000000001010fe38386c4400000000000018187e7e181800000000000000000000003c1c1c1830000000000000007e0000000000000000000000000000183c180000000206060c183060c0c080000000386cc6c6c6c6c6c66c380000001838781818181818187e0000007cc6c6060c183060c0fe000000fe060c183c060606c67c0000000c1c3c6cccccfe0c0c0c000000fec0c0fce6060606c67c0000003c60c0c0fce6c6c6e67c000000fe06060c1818303030300000007cc6c6c67cc6c6c6c67c0000007ccec6c6ce7e06060c780000000000183c180000183c180000000000183c18003c1c1c1830000000060c18306030180c06000000000000007e00007e0000000000006030180c060c1830600000007cc6c6060c1818001818000000007cfeceded2d2dee07e000000387cc6c6c6fec6c6c6c6000000fc6666667c66666666fc0000007ce6c6c0c0c0c0c6e67c000000fc6666666666666666fc000000fec0c0c0f8c0c0c0c0fe000000fec0c0c0f8c0c0c0c0c00000007cc6c6c0c0c0cec6c67c000000c6c6c6c6fec6c6c6c6c60000003c18181818181818183c0000000e060606060606c6c67c000000c6c6ccd8f0f0d8ccc6c6000000c0c0c0c0c0c0c0c0c2fe000000c6c6eefed6c6c6c6c6c6000000c6c6e6e6f6dececec6c60000007cc6c6c6c6c6c6c6c67c000000fcc6c6c6c6fcc0c0c0c00000007cc6c6c6c6c6c6c6de7c060000fcc6c6c6fcf8ccccc6c60000007cc6c6c07c0606c6c67c0000007e181818181818181818000000c6c6c6c6c6c6c6c6c67c000000c6c6c6c6446c6c383810000000c6c6c6c6c6c6d6d6fe6c000000c6c66c6c38386c6cc6c60000006666663c3c1818181818000000fe06060c183060c0c0fe0000007c6060606060606060607c000080c0c06030180c0606020000007c0c0c0c0c0c0c0c0c0c7c000010386cc600000000000000000000000000000000000000fe000030180c000000000000000000000000007c067ec6c6ce76000000c0c0c0dce6c6c6c6e6dc0000000000007ce6c0c0c0e67c00000006060676cec6c6c6ce760000000000007cc6c6fec0c67c0000003c66606060fc606060600000000000007ecccccc78f07cc67c00c0c0c0dce6c6c6c6c6c60000000018180038181818183c000000000606000e06060606c6c67c00c0c0c0ccd8f0f0d8ccc60000003818181818181818183c0000000000006cfed6d6c6c6c6000000000000dce6c6c6c6c6c60000000000007cc6c6c6c6c67c000000000000dce6c6c6c6e6dcc0c00000000076cec6c6c6ce76060600000000dce6c0c0c0c0c00000000000007cc660380cc67c00000060606060fc606060663c000000000000c6c6c6c6c6ce76000000000000c6c6c6c66c6c38000000000000c6c6c6d6d6fe6c000000000000c6c66c386cc6c6000000000000c6c6c6c6ce7606c67c00000000fe0c183060c0fe0000001e3030301870183030301e000018181818181818181818000000780c0c0c180e180c0c0c7800000072fe9c0000000000000000';
+const GL=[];for(let i=0;i<95*13;i++)GL.push(parseInt(FONT.substr(i*2,2),16));
+function T(s,x,y,c,k=1,max=1e9,dk=null){
+  x=Math.round(x);y=Math.round(y);
+  for(let n=0;n<s.length&&n<max;n++){
+    const g=(s.charCodeAt(n)-32)*13;if(g<0||g>=GL.length)continue;
+    for(let r=0;r<13;r++){const b=GL[g+r];if(b)for(let q=0;q<8;q++)if(b&(128>>q)){
+      if(dk!==null)box(dk,x+(n*8+q+1)*k,y+(r+1)*k,k,k);
+    }}
+    for(let r=0;r<13;r++){const b=GL[g+r];if(b)for(let q=0;q<8;q++)if(b&(128>>q))box(c,x+(n*8+q)*k,y+r*k,k,k)}
+  }
+}
+const TC=(s,x,y,c,k=1,dk=null)=>T(s,x-s.length*4*k,y,c,k,1e9,dk);
+function wrap(s,n){
+  const out=[];let l='';
+  for(const w of s.split(' ')){if(l&&(l+' '+w).length>n){out.push(l);l=w}else l=l?l+' '+w:w}
+  if(l)out.push(l);return out;
+}
+
+// ---------------------------------------------------------------- 3 sound
+const S$={ctx:null,out:null,muted:false,noise:null,amb:{}};
+function audio(){
+  if(S$.ctx){if(S$.ctx.state!=='running')S$.ctx.resume().catch(()=>{});return}
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  try{
+    const a=S$.ctx=new AC();a.resume&&a.resume().catch(()=>{});
+    const cmp=a.createDynamicsCompressor();cmp.connect(a.destination);
+    S$.out=a.createGain();S$.out.gain.value=S$.muted?0:.8;S$.out.connect(cmp);
+    const b=S$.noise=a.createBuffer(1,a.sampleRate*2,a.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    // beds: wind, engine, electrical hum. All start silent.
+    const bed=(k,node,f,type,q)=>{const g=a.createGain(),fl=a.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;
+      g.gain.value=0;node.connect(fl);fl.connect(g);g.connect(S$.out);node.start();S$.amb[k]={g,fl,node}};
+    const nz=()=>{const n=a.createBufferSource();n.buffer=b;n.loop=true;return n};
+    const os=(t,f)=>{const o=a.createOscillator();o.type=t;o.frequency.value=f;return o};
+    bed('wind',nz(),260,'bandpass',.9);bed('road',nz(),140,'lowpass',.5);bed('motor',os('sawtooth',46),180,'lowpass',1);
+    bed('hum',os('triangle',59),400,'lowpass',1);bed('drag',nz(),700,'bandpass',5);bed('spin',os('square',30),500,'bandpass',2);
+    const lfo=os('sine',.11),lg=a.createGain();lg.gain.value=110;lfo.connect(lg);lg.connect(S$.amb.wind.fl.frequency);lfo.start();
+    S$.lv={};
+  }catch(e){S$.ctx=null}
+}
+function amb(o){ // set bed levels, e.g. amb({wind:.2}); omitted beds go quiet
+  if(!S$.ctx)return;const t=S$.ctx.currentTime;
+  for(const k in S$.amb){const v=o[k]||0;if(S$.lv[k]!==v){S$.lv[k]=v;S$.amb[k].g.gain.setTargetAtTime(v,t,.25)}}
+}
+function bed(k,v,f){const b=S$.ctx&&S$.amb[k];if(!b)return;const t=S$.ctx.currentTime;S$.lv[k]=v;b.g.gain.setTargetAtTime(v,t,.05);
+  if(f)(b.node.frequency||b.fl.frequency).setTargetAtTime(f,t,.05)}
+function tone(f,d,o={}){
+  const a=S$.ctx;if(!a)return;const t=a.currentTime+(o.at||0),g=a.createGain(),v=o.v||.1;
+  const n=a.createOscillator();n.type=o.type||'sine';n.frequency.setValueAtTime(f,t);if(o.to)n.frequency.exponentialRampToValueAtTime(o.to,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+(o.atk||.008));g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  let e=n;if(o.f){const q=a.createBiquadFilter();q.type=o.ft||'bandpass';q.frequency.value=o.f;q.Q.value=o.q||2;n.connect(q);e=q}
+  if(o.vib){const l=a.createOscillator(),lg=a.createGain();l.frequency.value=o.vib;lg.gain.value=o.vd||4;l.connect(lg);lg.connect(n.frequency);l.start(t);l.stop(t+d)}
+  e.connect(g);g.connect(S$.out);n.start(t);n.stop(t+d+.05);
+}
+function hiss(d,o={}){
+  const a=S$.ctx;if(!a)return;const t=a.currentTime+(o.at||0),n=a.createBufferSource(),q=a.createBiquadFilter(),g=a.createGain();
+  n.buffer=S$.noise;n.loop=true;q.type=o.ft||'bandpass';q.Q.value=o.q||1;q.frequency.setValueAtTime(o.f||800,t);
+  if(o.to)q.frequency.exponentialRampToValueAtTime(o.to,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(o.v||.1,t+(o.atk||.005));g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  n.connect(q);q.connect(g);g.connect(S$.out);n.start(t,Math.random());n.stop(t+d+.05);
+}
+const sfx={
+  ring(){for(let k=0;k<2;k++)for(let i=0;i<11;i++){tone(i%2?1320:1080,.06,{at:k*.75+i*.045,v:.05,type:'triangle'})}},
+  step(){hiss(.09,{f:420,v:.16});hiss(.07,{f:300,v:.12,at:.34})},
+  creak(){tone(210,.55,{to:340,type:'sawtooth',f:900,q:7,v:.12});tone(120,.5,{to:95,type:'sawtooth',f:500,q:6,v:.1,at:.1});hiss(.12,{f:180,v:.35,at:.55})},
+  clunk(){tone(82,.28,{to:44,v:.4});hiss(.08,{f:900,v:.2})},
+  tick(){hiss(.018,{f:2600,q:3,v:.07})},
+  door(){hiss(.03,{f:2100,q:4,v:.35});tone(620,.14,{to:480,v:.12,type:'triangle'});hiss(.03,{f:1500,q:4,v:.3,at:.42});tone(540,.2,{to:400,v:.13,type:'triangle',at:.42})},
+  stamp(){tone(70,.35,{to:32,v:.7});hiss(.1,{f:300,ft:'lowpass',v:.7})},
+  paper(){hiss(.2,{f:3200,to:1800,q:.7,v:.12})},
+  hazard(on){hiss(.012,{f:on?1900:1300,q:5,v:.05})},
+  // the sigh: in through the nose, a wait, then all of it out
+  sigh(){hiss(1.0,{f:1500,to:2300,q:1.6,v:.09,atk:.8});
+    hiss(2.6,{f:1300,to:330,q:1.1,v:.42,atk:.35,at:1.15});hiss(2.3,{f:2600,to:900,q:2,v:.09,atk:.3,at:1.15});
+    tone(128,2.0,{to:74,type:'sawtooth',f:520,q:1.4,v:.07,atk:.4,at:1.2})},
+  starter(){for(let i=0;i<7;i++){tone(88+(i%2)*14,.1,{type:'sawtooth',f:400,v:.2,at:i*.13})}hiss(.6,{f:160,ft:'lowpass',v:.5,at:.95,atk:.1});tone(38,.9,{to:60,type:'sawtooth',f:240,v:.4,at:.95})},
+  // "CLUE FOUND": something under the floor and something above the ceiling
+  clue(){[55,58.3,82.4].forEach((f,i)=>tone(f,4.2,{type:'sawtooth',f:210+i*60,q:1,v:.16,atk:.5}));
+    tone(622,3.6,{to:587,v:.055,atk:.9,vib:5.2,vd:9});tone(659,3.4,{to:554,v:.04,atk:1.2,vib:4.6,vd:11,at:.2});
+    hiss(3,{f:3400,to:900,q:9,v:.05,atk:1.4})},
+  voice(who){const m=who!=='DRIVER',f=(who==='SUPERVISOR'?108:m?86:132)*(1+Math.random()*.22);tone(f,.075,{type:'sawtooth',f:m?430:900,q:m?2:3.5,v:m?.12:.1,to:f*.93})},
+  cricket(){for(let i=0;i<3;i++)tone(4300,.035,{v:.012,at:i*.06})},
+  crow(){tone(520,.22,{to:380,type:'sawtooth',f:1300,q:3,v:.06})},
+  crank(){for(let i=0;i<14;i++)tone(84+(i%2)*16,.11,{type:'sawtooth',f:380,v:.2,at:i*.15})},
+  beep(){tone(1480,.12,{type:'square',v:.05});tone(1480,.16,{type:'square',v:.05,at:.2})},
+  ratchet(){for(let i=0;i<9;i++)hiss(.02,{f:2400,q:4,v:.22,at:i*.07+(i>4?.25:0)})},
+  hissy(){hiss(1.1,{f:3800,q:.8,v:.16,atk:.1})},
+  dark(){tone(58,2.6,{to:24,type:'sawtooth',f:200,v:.4})}
+};
+function mute(){S$.muted=!S$.muted;if(S$.ctx)S$.out.gain.setTargetAtTime(S$.muted?0:.8,S$.ctx.currentTime,.02)}
+document.addEventListener('visibilitychange',()=>{const a=S$.ctx;stopHold();if(a){document.hidden?a.suspend():a.resume().catch(()=>{})}});
+
+// ---------------------------------------------------------------- 4 state + input
+let now=0,frameNo=0;
+let S,A,G={mode:'easy',step:'n1',rec:{}}; // S: this shift. A: loose animation values. G: the whole run, saved between nights.
+function resetShift(id,back=false){
+  S={night:id,back,min:120,log:[],used:[],asked:{},done:{},open:{},stock:{},hand:null,fault:null,fixed:false,duds:0,badOnes:0,
+    running:!NIGHTS[id].off,verified:false,scanned:false,hood:false,swap:false,post:back?-1:NIGHTS[id].posts[0],visits:0,unders:0,away:false,ending:null,filed:null,hotAt:-999,warmAt:-999};
+  for(const k in NIGHTS[id].parts)S.stock[k]=NIGHTS[id].parts[k].k;
+  A={fade:1,card:0,punch:0,psi:0,lcd:'',sheet:0,page:0,spend:0,test:null,tid:null,from:'bay'};
+}
+const waits=[],tweens=[];
+let quiet=0;               // last moment a line or cutscene was up
+let D=null,K=null,busy=0,view=null,sel=-1,mouse=null,holding=null,resolveEnd=null;
+const live=document.getElementById('live');
+const announce=t=>{live.textContent=t};
+
+const wait=(s,skip=false)=>new Promise(r=>waits.push({t:now+s,skip,r}));
+const tween=(k,to,s,skip=false)=>new Promise(r=>tweens.push({k,from:A[k],to,t0:now,s,skip,r}));
+const say=(who,text)=>new Promise(r=>{D={who,text,lines:wrap(text,36),n:0,t:now,r};announce((who?who+': ':'')+text)});
+async function run(fn){busy++;sel=-1;stopHold();try{await fn()}finally{busy--}}
+async function go(name,step=true){
+  if(step)sfx.step();
+  await tween('fade',1,.18);view=VIEWS[name];sel=-1;stopHold();
+  if(view.enter)view.enter();
+  for(let i=0;i<40&&!BAY.ready(name);i++)await wait(.05); // let the light settle first
+  await tween('fade',0,.22);
+  announce(view.title+'. '+view.spots().map(s=>s.label).join(', '));
+  if(view.arrive)await view.arrive();
+}
+const spots=()=>busy||!view||D||K?[]:view.spots();
+function advance(){
+  if(K){if(now-K.t>.7){const k=K;K=null;k.r()}return}
+  if(D){if(D.n<D.text.length)D.n=D.text.length;else{const d=D;D=null;d.r()}return}
+  for(let i=waits.length;i--;)if(waits[i].skip)waits[i].t=now;
+  for(const t of tweens)if(t.skip)t.s=0;
+}
+function startHold(sp){holding=sp;if(sp.press)sp.press()}
+function stopHold(){if(holding){const h=holding;holding=null;if(h.release)h.release()}}
+function use(sp){if(sp.hold)startHold(sp);else run(sp.act)}
+
+function at(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
+function hit(p,pad=0){
+  const s=spots();let best=-1,ba=1e9;
+  s.forEach((q,i)=>{if(p.x>=q.x-pad&&p.x<q.x+q.w+pad&&p.y>=q.y-pad&&p.y<q.y+q.h+pad&&q.w*q.h<ba){ba=q.w*q.h;best=i}});
+  return best;
+}
+const inMute=p=>p.x>W-40&&p.y<34;
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+  if(e.button>0)return;e.preventDefault();cv.focus({preventScroll:true});audio();
+  const p=at(e);mouse=e.pointerType==='mouse'?p:null;
+  if(inMute(p)){mute();return}
+  if(busy||D||K){advance();return}
+  if(now-quiet<.3)return; // a tap meant for the last line must not land on the scene
+  let i=hit(p);if(i<0&&e.pointerType!=='mouse')i=hit(p,10);
+  if(i<0)return;
+  sel=i;const sp=spots()[i];
+  if(sp.hold){try{cv.setPointerCapture(e.pointerId)}catch(_){}drag={id:e.pointerId,y:p.y}}
+  use(sp);
+});
+cv.addEventListener('pointermove',e=>{
+  const p=at(e);
+  if(e.pointerType==='mouse'){mouse=p;if(!holding){const i=hit(p);if(i>=0)sel=i;else if(!busy)sel=-1}
+    cv.style.cursor=inMute(p)||hit(p)>=0||busy||D||K?'pointer':'default'}
+  if(drag&&drag.id===e.pointerId&&holding&&holding.drag){holding.drag(drag.y-p.y);drag.y=p.y}
+});
+for(const n of ['pointerup','pointercancel'])addEventListener(n,e=>{if(drag&&drag.id===e.pointerId){drag=null;stopHold()}if(e.type==='pointerup')audio()});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+let heldKey=null;
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key,go1=k==='Enter'||k===' ';
+  if(k==='m'||k==='M'){if(!e.repeat){audio();mute()}return}
+  if(go1||k.startsWith('Arrow')||k==='Escape')e.preventDefault();
+  if(e.repeat)return;
+  if(go1||k==='Escape'||/^[1-9]$/.test(k))audio();
+  if(busy||D||K){if(go1)advance();return}
+  if(go1&&now-quiet<.3)return;
+  const s=spots();if(!s.length)return;
+  if(k==='Escape'){const b=s.find(q=>q.back);if(b)use(b);return}
+  if(/^[1-9]$/.test(k)){const q=s.find(q=>q.key===k);if(q)use(q);return}
+  if(k.startsWith('Arrow')){
+    if(holding)return;
+    const d=k==='ArrowRight'||k==='ArrowDown'?1:-1;
+    sel=sel<0?(d>0?0:s.length-1):(sel+d+s.length)%s.length;announce(s[sel].label);return;
+  }
+  if(go1){if(sel<0){sel=0;if(s.length>1){announce(s[0].label);return}}heldKey=k;use(s[sel])}
+});
+addEventListener('keyup',e=>{if(e.key===heldKey){heldKey=null;stopHold()}});
+addEventListener('blur',()=>{heldKey=null;drag=null;stopHold()});
+
+// ---------------------------------------------------------------- 5 drawing
+const blink=()=>(now%1.3)<.65;
+function stars(dx,y0,y1,n=60){
+  for(let i=0;i<n;i++){const x=Math.floor(((h1(i*91+5)*W*1.6-dx*.15)%(W*1.6)+W*1.6)%(W*1.6)),y=Math.floor(y0+h1(i*37+2)*(y1-y0));
+    if(S.lampsOut&&i%7)continue;
+    box(h1(i*13+Math.floor(now*1.5))>.93?C.sky3:C.whiteD,x,y,1,1)}
+}
+function moon(x,y,r=17){if(S.lampsOut)return;glow(C.sky3,x,y,r*3,r*3,.45);E(C.moon,x,y,r,r,{ink:C.sky0});E(C.paperS,x-r*.3,y-r*.2,r*.24,r*.2,{w:0});E(C.paperS,x+r*.35,y+r*.3,r*.17,r*.14,{w:0})}
+function pole(x,y,h){R(C.ink,x-2,y-h,5,h,{w:1});R(C.ink,x-17,y-h+7,36,4,{w:1});for(const d of[-14,-6,8,16])box(C.steelD,ox+(x+d)*sc,oy+(y-h+3)*sc,2,4)}
+function wire(x0,y0,x1,y1,sag){const p=[];for(let i=0;i<=10;i++){const t=i/10;p.push(x0+(x1-x0)*t,y0+(y1-y0)*t+Math.sin(t*Math.PI)*sag)}L(C.ink,p,1,.3)}
+
+// Head and shoulders. Origin at the chin.
+function bust(who,o={}){
+  const m=who==='MECHANIC',v=who==='SUPERVISOR',dk=!m&&!v&&(o.v===3||o.v===5),sk=m||dk?C.skin2:C.skin,ss=m||dk?C.skin2S:C.skinS,cl=m?C.over:v?C.white:C.uni,cd=m?C.overD:v?C.whiteS:C.uniD;
+  const d=o.drop||0,talk=o.talk&&Math.floor(now*9)%2;
+  // shoulders
+  P(cl,[-20,14+d,-62,30+d,-78,120,78,120,62,30+d,20,14+d]);
+  P(cd,[-20,14+d,0,38+d,20,14+d,14,8,-14,8]);
+  if(m){R(cd,-44,52+d,34,24);TC('U9',ox+(-27)*sc,oy+(58+d)*sc,C.dim)}
+  else if(v){P(C.redD,[-6,30,6,30,10,90,0,102,-10,90])}
+  else{R(cd,18,50+d,30,8,{w:1});P(C.blueD,[-48,46+d,-24,46+d,-24,62+d,-36,68+d,-48,62+d])}
+  P(ss,[-13,-14,13,-14,15,20+d*.5,0,28+d*.5,-15,20+d*.5]);
+  push(0,d*.7);
+  E(ss,-31,-34,6,10);E(ss,31,-34,6,10);
+  P(sk,[-29,-66,29,-66,31,-34,25,-10,11,4,-11,4,-25,-10,-31,-34]);
+  P(ss,[12,-60,28,-60,30,-34,24,-10,11,3,15,-20],{w:0});
+  if(m){ // stubble
+    P(ss,[-26,-14,-12,-17,12,-17,26,-14,11,3,-11,3],{w:0});
+    P(C.beanie,[-32,-58,-29,-86,-12,-98,14,-98,30,-85,33,-58]);R(C.beanieD,-35,-66,70,14);
+    for(let i=-26;i<30;i+=9)L(C.ink,[i,-64,i,-55],1);
+  }else if(v){
+    P(C.steelL,[-33,-44,-35,-66,-24,-82,10,-84,30,-74,34,-44,29,-60,8,-70,-18,-66,-28,-58]);
+  }else{ // o.v: which of the drivers
+    const v5=o.v||1,hr=[0,C.hair,C.steelL,C.ink,C.brownD,C.hair][v5],low=v5===4?7:0;
+    if(v5===3){P(hr,[-34,-62,-25,-62,-27,6,-40,8]);P(hr,[34,-62,25,-62,27,6,40,8])}
+    P(hr,[-31,-62,-26,-62,-28,-40,-32,-40],{w:1});P(hr,[31,-62,26,-62,28,-40,32,-40],{w:1});
+    P(C.uniD,[-32,-62+low,-30,-84,-14,-94,16,-94,31,-84,33,-62+low]);P(C.blueD,[-38,-60+low,-30,-68+low,30,-68+low,38,-60+low,28,-55+low,-28,-55+low]);
+    R(C.white,-9,-86+low,18,12,{w:1});
+    if(v5===2)P(hr,[-15,-13,0,-18,15,-13,11,-9,0,-12,-11,-9],{w:1});
+  }
+  const b=-38;
+  if(m){
+    for(const s of[-1,1]){
+      if(o.closed)L(C.ink,[s*13-8,b,s*13,b+2,s*13+8,b],2);
+      else{E(C.eye,s*13,b,7,4);box(C.ink,ox+(s*13+(o.look||0))*sc-2,oy+b*sc-2,4,5);R(sk,s*13-8,b-6,16,4,{w:0});L(C.ink,[s*13-8,b-2,s*13+8,b-2],2)}
+      L(C.ink,[s*13-6,b+8,s*13,b+10,s*13+6,b+8],1);
+      L(C.hair,[s*13-s*8,b-9,s*13+s*8,b-(o.closed?7:8)],3);
+    }
+  }else if(v){ // only ever the light in the glasses
+    for(const s of[-1,1]){R(C.paper,s*14-10,b-8,20,15);L(C.white,[s*14-6,b+3,s*14+2,b-5],2)}L(C.ink,[-4,b,4,b],2);
+  }else for(const s of[-1,1]){ // the driver does not blink
+    E(C.eye,s*13,b,8,7);const g=o.look||0;box(C.ink,ox+(s*13+g)*sc-2,oy+b*sc-2,4,4);
+    L(o.v===2?C.steelL:C.hair,o.v===3?[s*4,b-8,s*20,b-13]:o.v===4?[s*6,b-15,s*20,b-10]:[s*13-7,b-13,s*13+7,b-13],2);L(ss,[s*13-6,b+11,s*13+6,b+11],1);
+  }
+  P(ss,[-2,-34,5,-20,-4,-20],{w:0});L(C.ink,[1,-34,6,-21,-2,-19],2);
+  if(talk)E(C.black,0,-6,7,4);else L(C.ink,o.v===2?[-11,-9,-5,-5,5,-5,11,-9]:o.v===3?[-8,-5,0,-7,8,-5]:[-8,-8,0,-7,8,-8],2);
+  pop();
+}
+// Standing figure, about 100 tall, origin at the feet.
+function figure(x,y,s,away){
+  push(x,y,s);
+  E(C.ink,0,0,24,4,{w:0});
+  R(C.uniD,-13,-44,11,43);R(C.uniD,2,-44,11,43);R(C.ink,-15,-4,13,5);R(C.ink,2,-4,13,5);
+  P(C.uni,[-16,-78,16,-78,19,-40,-19,-40]);R(C.uniD,-23,-77,8,36);R(C.uniD,15,-77,8,36);E(C.skinS,-19,-39,4,5);E(C.skinS,19,-39,4,5);
+  R(C.skinS,-4,-84,8,8,{w:0});E(away?C.hair:C.skin,0,-90,9,10);
+  P(C.uniD,[-10,-92,-9,-101,9,-101,10,-92]);
+  if(!away){L(C.ink,[-13,-92,13,-92],3);box(C.ink,ox-4*sc,oy-88*sc,2,2);box(C.ink,ox+4*sc,oy-88*sc,2,2)}
+  pop();
+}
+// The mail truck, face on. Units: about 200 wide, 232 tall, origin under the bumper.
+function mailTruck(x,y,s,o={}){
+  push(x,y,s);
+  const hz=o.hazard&&blink();
+  E(C.ink,0,-2,112,9,{w:0});
+  if(!o.noL)R(C.dark,-88,-34,26,34);if(!o.noR)R(C.dark,62,-34,26,34);
+  P(C.white,[-98,-44,-100,-222,-90,-232,90,-232,100,-222,98,-44]);
+  P(C.whiteS,[60,-231,90,-231,99,-222,97,-45,76,-45],{w:0});
+  R(C.blue,-97,-122,16,9,{w:0});R(C.blue,81,-122,16,9,{w:0});R(C.red,-97,-111,16,4,{w:0});R(C.red,81,-111,16,4,{w:0});
+  R(C.whiteS,-62,-230,124,20,{w:s>.5?2:1});if(o.no&&s>.6)TC(o.no,ox,oy-229*s,C.sky0);
+  P(o.cab?C.amberD:C.glass,[-80,-206,80,-206,84,-126,-84,-126]);
+  if(!o.cab)P(C.glass2,[-60,-204,-30,-204,-52,-128,-80,-128],{w:0,a:.6});
+  // empty seat, wheel on the right-hand side of the truck
+  P(C.dark,[-60,-128,-58,-168,-28,-168,-26,-128],{w:s>.5?2:1});L(C.ink,[-62,-128,-56,-144,-30,-144,-24,-128],2);
+  L(C.ink,[0,-206,0,-126],s>.6?3:2);
+  R(C.whiteD,-120,-186,14,34);R(C.whiteD,106,-186,14,34);L(C.ink,[-106,-172,-99,-168],2);L(C.ink,[106,-172,99,-168],2);
+  if(o.hood){
+    P(C.black,[-80,-124,80,-124,88,-78,-88,-78]);
+    R(C.steelD,-46,-104,82,24);R(C.rust,-34,-112,52,14);
+    P(C.whiteD,[-82,-124,82,-124,88,-190,-88,-190]);P(C.steelD,[-68,-130,68,-130,73,-182,-73,-182]);L(C.ink,[-64,-122,-58,-184],2);
+  }else{P(C.white,[-80,-124,80,-124,88,-78,-88,-78]);L(C.whiteD,[-40,-120,-44,-82],2);L(C.whiteD,[40,-120,44,-82],2)}
+  R(C.whiteS,-92,-78,184,40);R(C.dark2,-42,-72,84,26);for(let i=-34;i<40;i+=12)L(C.steelD,[i,-70,i,-48],s>.5?2:1);
+  for(const d of[-1,1]){E(o.lights?C.yellow:C.steelL,d*62,-59,13,13);if(!o.lights)E(C.whiteD,d*62,-59,7,7,{w:0});R(hz?C.amber:C.amberD,d*83-6,-70,12,22)}
+  R(C.steelD,-98,-40,196,16);R(C.paper,-24,-38,48,13,{w:1});
+  pop();
+  if(hz)for(const d of[-1,1])glow(C.amber,x+d*83*s,y-59*s,54*s,54*s,.45);
+  if(o.lights)for(const d of[-1,1])glow(C.yellow,x+d*62*s,y-59*s,80*s,70*s,.6);
+}
+function dialog(){
+  if(!D)return;
+  D.n=Math.min(D.text.length,D.n);
+  const y=306;box(C.ink,0,y,W,H-y);L(C.dim,[0,y,W,y],2);
+  if(D.who){T(D.who,14,y+10,C.amber)}
+  let left=Math.floor(D.n);const c=D.who?C.text:C.dim;
+  D.lines.forEach((l,i)=>{T(l,14,y+(D.who?30:20)+i*17,c,1,left);left-=l.length+1;if(left<0)left=0});
+  if(D.n>=D.text.length&&(now%1)<.6)P(C.amber,[W-20,H-16,W-10,H-16,W-15,H-9],{w:0,j:0});
+}
+
+// ---------------------------------------------------------------- 5b garage HUD
+const clock=m=>{const h=Math.floor(m/60)%24;return((h+11)%12+1)+':'+String(m%60).padStart(2,'0')+(h<12?' AM':' PM')};
+const row=(i,y,text,act,o={})=>({x:8,y,w:304,h:27,row:true,key:String(i),label:text,text:i+'  '+text,act,...o});
+const backTo=(v,step=false)=>({x:4,y:366,w:74,h:32,label:'Back',back:true,bar:'< BACK',act:()=>go(v,step)});
+// The manual and the work order can be opened from anywhere in the building.
+const paper=()=>[{x:82,y:366,w:72,h:32,label:'Service manual',bar:'MANUAL',act:()=>{A.from=here();A.page=real()?1:0;return go('manual',false)}},
+  {x:158,y:366,w:64,h:32,label:'Work order',bar:'ORDER',act:()=>{A.from=here();return go('order',false)}}];
+const here=()=>Object.keys(VIEWS).find(k=>VIEWS[k]===view);
+function hud(){
+  const s=spots(),mx=W-24,my=9;box(C.ink,mx-4,my-3,24,19);
+  P(C.dim,[mx,my+4,mx+4,my+4,mx+9,my,mx+9,my+12,mx+4,my+8,mx,my+8],{w:0,j:0});
+  if(S$.muted)L(C.red,[mx+11,my+2,mx+17,my+10],2,0);else{L(C.dim,[mx+12,my+3,mx+12,my+9],1,0);L(C.dim,[mx+15,my+1,mx+15,my+11],1,0)}
+  if(D||K||busy)return;
+  if(s.some(q=>q.bar)){box(C.ink,0,362,W,38);T(clock(S.min),W-74,376,S.min>=300?C.red:C.dim)}
+  s.forEach((q,i)=>{
+    const on=i===sel;
+    if(q.row){box(on?C.blueD:C.ink,q.x,q.y,q.w,q.h);if(on)box(C.amber,q.x,q.y,3,q.h);
+      T(q.text,q.mid?q.x+(q.w-q.text.length*8)/2:q.x+9,q.y+(q.h-13)/2,q.done&&!on?C.dim:C.text);return}
+    if(q.bar){box(on?C.blueD:C.dark2,q.x,q.y,q.w,q.h);T(q.bar,q.x+(q.w-q.bar.length*8)/2,q.y+10,on?C.text:C.steelL);return}
+    const c=on?C.amber:C.dim,t=on?9:5,p=on&&!calm.matches?Math.round(Math.sin(now*6)):0,x0=q.x-p,y0=q.y-p,x1=q.x+q.w+p,y1=q.y+q.h+p;
+    for(const[x,y,a,b]of[[x0,y0,1,1],[x1,y0,-1,1],[x0,y1,1,-1],[x1,y1,-1,-1]])for(const[k,d]of[[C.ink,1],[c,0]]){
+      box(k,Math.min(x,x+a*t)+d,y+d-1,t,2);box(k,x+d-1,Math.min(y,y+b*t)+d,2,t)}
+  });
+  const cur=s[sel];
+  if(cur&&!cur.row&&!cur.bar){const l=cur.label,w=l.length*8+16;box(C.ink,W-w-4,336,w,24);T(l,W-w+4,342,C.amber)}
+}
+
+// ---------------------------------------------------------------- 6a the five trucks, as machines
+// One kind of vehicle: the 1988 Grumman LLV. S-10 chassis, 2.5L four with
+// throttle body injection, three-speed automatic, right-hand drive. The tools
+// only ever report what is really there. S.fault is the part that has failed.
+// Easy uses two possible faults a night and says what a reading means. Realistic
+// uses all four, new parts that can be bad, tests that need the right conditions, and a clock.
+const real=()=>G.mode==='real',fault=()=>S.fixed?null:S.fault,pick=(f,o,d)=>f in o?o[f]:d;
+const wob1=(a,r)=>a+Math.sin(now*r)*.5+Math.sin(now*r*2.7+1)*.5;
+const CODES={15:'COOLANT CIRCUIT',32:'EGR',35:'IDLE SPEED',42:'SPARK TIMING',44:'EXHAUST LEAN',45:'EXHAUST RICH'};
+const baseScan=()=>[['ENGINE SPEED',Math.round(750+wob1(0,1.7)*14)+' RPM'],['COOLANT TEMP','197 F'],['INTAKE AIR TEMP','61 F'],['MANIFOLD PRES','36 KPA'],['INJ PULSE','1.4 MS'],['THROTTLE','0.54 V'],['SPARK ADVANCE','14 DEG'],['FUEL LOOP','CLOSED'],['BLOCK LEARN','128'],['IDLE AIR','18 COUNTS'],['BATTERY','14.1 V']];
+const withRows=o=>baseScan().map(([a,b])=>[a,a in o?o[a]:b]);
+
+const NIGHTS={
+n1:{day:'MONDAY',truck:'8221727',order:'8221728',title:'SMELLS GASOLINE',concern:'Carrier smells gasoline while driving Thanks for all you do!!!',
+  clock:['ALREADY IN','SINCE 10:00 PM','HAVE A GOOD NIGHT'],out:['ERROR','NOT CLOCKED IN'],
+  intro:[['S',"You're already here."],['M','I just walked in.'],['S',"Clock says ten. You've been working."],['S',"Here. You don't pick. I pick."]],
+  sup:()=>[['The truck number is wrong.',S.swap?['You said 8221727.','So I changed it.']:["It's one digit.","It's fine."]],['Who else is on tonight?',['You.',"We're understaffed."]],['Are there any better parts?',['Those were the lowest bid.','There was one bid.']]],
+  areas:['engine'],faults:['inj','reg','purge','ect'],easy:['inj','ect'],posts:[0,0,1,1,2,2,3,4],
+  hello:['I smell gasoline when I drive.',"Is that bad? I don't know anything about it."],
+  q:()=>[['When do you smell it?',["When I'm driving.",'Also at home.']],['Does it run all right?',['Runs great.','It drinks a lot.']],['Who worked on it last?',['You did.','You said it was fixed.']],['Is the check engine light on?',['Since I got it.','I thought that was the engine saying it was there.']],['Did you write the thank-you?',['No.','I thought you did.']]],
+  parts:{inj:{n:'INJECTOR',s:'INJ',w:'throttle',k:2,b:'INJECT'},reg:{n:'PRESSURE REGULATOR',s:'REG',w:'fuel',k:2,b:'REGULR'},ect:{n:'COOLANT SENSOR',s:'COOL',w:'coolant',k:2,b:'COOLNT'},purge:{n:'PURGE VALVE',s:'PURGE',w:'canister',k:2,b:'PURGE'},o2:{n:'OXYGEN SENSOR',s:'O2',w:'exhaust',k:1,b:'OXYGEN'}},
+  tests:[
+    {id:'unplug',w:'throttle',l:'UNPLUG INJECTOR, CRANK',m:10,e:1,s:'crank',tip:'Start at the throttle body. Unplug the injector and crank it. If gas still drips, that is your leak.',r:f=>f==='inj'?{bad:1,t:'(Unplugged. It is still dripping fuel.)',n:'INJECTOR UNPLUGGED: DRIPS'}:{t:'(Unplugged. Dry.)',n:'INJECTOR UNPLUGGED: DRY'}},
+    {id:'psi',w:'fuel',l:'HOOK UP PRESSURE GAUGE',m:12,r:f=>{const p=f==='reg'?21:11;return{bad:p>13,psi:p,t:'(Fuel pressure: '+p+' PSI.)',n:'FUEL PRESSURE: '+p+' PSI'}}},
+    {id:'heat',w:'coolant',l:'HEAT GUN ON THE HOUSING',m:5,e:1,s:'beep',tip:'Use the heat gun on the coolant housing. Then look at COOLANT TEMP on the scan tool. They should match.',r:f=>({bad:f==='ect',lcd:'196F',t:f==='ect'&&!real()?'(Housing: 196 degrees F. The computer thinks it is -12.)':'(Housing: 196 degrees F.)',n:'HOUSING TEMP: 196 F'})},
+    {id:'clamp',w:'canister',l:'CLAMP THE PURGE LINE',m:8,s:'tick',r:f=>f==='purge'?{bad:1,t:'(O2 falls. It starts to switch.)',n:'PURGE CLAMPED: O2 RECOVERS'}:{t:'(O2 does not change.)',n:'PURGE CLAMPED: NO CHANGE'}},
+    {id:'vac',w:'exhaust',l:'PULL A VACUUM HOSE',m:8,s:'hissy',r:()=>({t:'(More air. O2 drops to 110 mV.)',n:'EXTRA AIR: O2 DROPS TO 110'})}],
+  scan:f=>{const cold=f==='ect',trim=pick(f,{inj:108,reg:110,purge:114},128),o2=!f?465+Math.sin(now*3.4)*320:cold?905+wob1(0,2)*12:({inj:848,reg:862,purge:804}[f]+wob1(0,2)*22);
+    return{rows:[...withRows({'COOLANT TEMP':cold?'-12 F':'197 F','INJ PULSE':cold?'2.6 MS':(1.4*trim/128).toFixed(1)+' MS','FUEL LOOP':cold?'OPEN':'CLOSED','BLOCK LEARN':String(trim)}).filter(r=>r[0]!=='BATTERY'),['O2 SENSOR',Math.round(o2)+' MV']],code:!f?0:cold?15:45,
+      lab:'O2 SENSOR, LAST 8 SECONDS',tr:t=>(!f?465+Math.sin(t*3.4)*320:({inj:848,reg:862,purge:804,ect:905}[f])+Math.sin(t*2)*16)/1000}},
+  vl:'ROAD TEST AND VERIFY',vm:15,vbad:()=>'Still smells.',vgood:'(No codes. No smell.)',
+  hints:{inj:'Shut it off and it should stop. Mine never did stop.',reg:'Everything on this truck pushes too hard.',purge:'The tank breathes. It should hold its breath at idle.',ect:'Ask it how warm it is. Then touch it.'},
+  lid:['R.T. 3/94','2nd engine','J. 11/02 3rd engine','still smells','D.W. 6/15  not the tank','asked about it. thanked me.'],red:'replaced it again',
+  end:{ok:[['D',"I don't smell it anymore."],['D','I sort of miss it.']],no:[['D','I still smell it.'],['D',"It's nice that somebody looked."]]},
+  bye:[['S',"There's another one tomorrow."],['M',"I'm going home."]],clk:[['S','You never clocked in.'],['S','Same time tomorrow.']],
+  man:[['AIR AND FUEL','The computer aims for 14.7 to 1 by weight, air to fuel.','O2 sensor above 450 mV: rich, too much fuel. Below 450: lean.','A warm healthy engine crosses 450 over and over. A line that stays high is always rich.'],['FUEL CORRECTION','Block learn shows what the computer is doing about it.','128: no correction. Below 128: taking fuel away. Above 128: adding fuel.','Below 118 at idle: fuel is getting in that the computer did not ask for.'],['THROTTLE BODY','One injector sprays above the throttle plate. The computer opens it.','TEST: unplug it and crank. It should be dry. If it drips, it leaks inside.','Fuel pressure: 9 to 13 PSI. Higher than that: the regulator.'],['COOLANT SENSOR','A cold engine needs extra fuel. The computer only knows what the sensor says.','TEST: compare the scan tool to a heat gun. Within 10 degrees is good.','Reads cold on a warm engine: loop stays OPEN, runs rich, code 15.'],['FUEL VAPOR','The canister stores tank vapor. The purge valve lets the engine burn it. It is shut at idle.','TEST: clamp the purge line. If O2 recovers, the valve is stuck open.'],['OXYGEN SENSOR','Code 45: exhaust rich. This is a report from the sensor. It is not the sensor.','TEST: give it more air. If the reading drops, the sensor is good.']],last:'Do not worry about the smell. You get used to it.'},
+
+n2:{day:'TUESDAY',truck:'8221728',order:'8221729',title:'BRAKES ARE GRINDING',concern:'Brakes are grinding. Not when I am stopped. Thanks for all you do!!!',
+  clock:['ALREADY IN','SINCE MONDAY','GOOD MORNING'],out:['ERROR','CARD IS IN USE'],
+  intro:[['S','You stayed late.'],['M','I went home.'],['S','Okay.'],['S',"Brakes. We don't have drums."]],
+  sup:()=>[['The truck number is wrong.',["That's the next one.","You'll get there."]],['When do the drums come in?',["They're on the list.",'The list is on order.']],S.boots?['Who was behind the truck?',['You were under it.','So not you.']]:['Who had this job before me?',['R.T. Then J. Then D.W.','Then you, a few times.']]],
+  areas:['front','rear','under'],faults:['shoe','pad','hub','cable'],easy:['shoe','pad'],posts:[1,1,1,1,1,1,1,1],
+  hello:['Hey there! Good to see you again.','The brakes are grinding. I turn the radio up.'],
+  q:f=>[['When does it grind?',f==='hub'||f==='cable'?['The whole time.',"I thought that was the road."]:['When I stop.','So I try not to.']],['Front or back?',f==='pad'||f==='hub'?['In front of me.','Everything is in front of me.']:['Behind me.',"I don't look back there."]],['How long has it done it?',['Since the other driver had it.','They said I would get used to it.']],['What happened to the other driver?',['Smelled gas all the time.',"They don't come in anymore."]],["There's no radio in these.",['Okay!']]],
+  parts:{shoe:{n:'BRAKE SHOES',s:'SHOES',w:'rear',k:2,b:'SHOES'},pad:{n:'BRAKE PADS',s:'PADS',w:'front',k:2,b:'PADS'},hub:{n:'WHEEL BEARING',s:'BEARING',w:'front',k:2,b:'BEARNG'},cable:{n:'PARKING CABLE',s:'CABLE',w:'ucable',k:2,b:'CABLE'},drum:{n:'BRAKE DRUM',s:'DRUM',w:'rear',k:0,b:'DRUMS'}},
+  tests:[
+    {id:'pads',w:'front',l:'PULL WHEEL, MEASURE PADS',m:20,e:1,s:'ratchet',open:'front',tip:'Pull the front wheel and measure the pads. Metal on metal is what grinding is.',r:f=>f==='pad'?{bad:1,lcd:'0.00IN',t:'(Front pads: 0.00 inches. The rotor is grooved.)',n:'FRONT PADS: 0.00 IN'}:{lcd:'0.31IN',t:'(Front pads: 0.31 inches.)',n:'FRONT PADS: 0.31 IN'}},
+    {id:'spin',w:'front',l:'SPIN AND ROCK THE HUB',m:10,s:'creak',open:'front',r:f=>f==='hub'?{bad:1,t:'(It rumbles. It rocks in your hands.)',n:'FRONT HUB: ROUGH, LOOSE'}:{t:'(Smooth. No play.)',n:'FRONT HUB: SMOOTH, TIGHT'}},
+    {id:'shoes',w:'rear',l:'PULL DRUM, MEASURE SHOES',m:25,e:1,s:'ratchet',open:'rear',tip:'Pull the rear drum and measure the shoes. If you see shiny rivets, they are gone.',pre:()=>S.adj?null:(S.adj=1,{t:"(The drum won't come off. You back off the adjuster. Try again.)"}),r:f=>f==='shoe'?{bad:1,lcd:'0.00IN',t:'(Rear shoes: 0.00 inches. Rivets.)',n:'REAR SHOES: 0.00 IN'}:{lcd:'0.15IN',t:'(Rear shoes: 0.15 inches.)',n:'REAR SHOES: 0.15 IN'}},
+    {id:'drumt',w:'ucable',l:'HEAT GUN ON BOTH REAR DRUMS',m:8,s:'beep',pre:()=>S.min-S.hotAt<=45?null:{t:'(Both 64 degrees. It has to be driven first.)'},r:f=>f==='cable'?{bad:1,lcd:'412F',t:'(Left: 128 degrees. Right: 412. The cable never let go.)',n:'REAR DRUMS: L 128 F, R 412 F'}:{lcd:'131F',t:'(Left: 128 degrees. Right: 131.)',n:'REAR DRUMS: L 128 F, R 131 F'}}],
+  scan:f=>({rows:withRows({}),code:0,lab:'WHEEL SPEED, 25 MPH',tr:t=>.55+(f?(h1(Math.floor(t*30))-.5)*(f==='cable'?.35:.16):0)-(f==='cable'?.12:0)}),
+  vl:'ROAD TEST AND LISTEN',vm:15,vbad:f=>({pad:'Grinds in front. Only on the brakes.',hub:'Grinds in front. On or off the brakes.',shoe:'Grinds in back. Only on the brakes.',cable:'Drags. Grinds in back the whole way.'}[f]),vgood:'(No grinding. It stops.)',
+  hints:{shoe:'Listen for which end. Then only take that end apart.',pad:'Listen for which end. Then only take that end apart.',hub:'If it grinds with your foot off the brake, it was never the brakes.',cable:'Drive it. Feel the wheels. One of them is angry.'},
+  end:{ok:[['D',"It's quiet now."],['D','Now I can hear the other thing.']],no:[['D',"It's still grinding."],['D',"That's okay. It's company."]]},
+  bye:[['S','See you tonight.'],['M',"It's morning."],['S','Okay.']],clk:[['S',"Somebody's using that card."],['M',"I'm using it."],['S','Then I guess we found them.']],
+  man:[['WHICH END','Grinds only on the brakes: pads or shoes.','Grinds all the time: a bearing, or a brake that never lets go.','Road test it first. Listen for front or back.'],['FRONT DISC BRAKES','Two pads squeeze a steel rotor.','New pad lining: about 0.40 inches. Replace at 0.030 or less.','0.00 means the steel backing is touching the rotor.'],['FRONT WHEEL BEARING','TEST: lift it. Spin the hub. Rock it top to bottom.','Good is smooth, with almost no play. A bad one rumbles in your hand.'],['REAR DRUM BRAKES','Two shoes push out against the inside of a drum. Drum: 9.5 inches. Discard at 9.59.','Replace shoes at the rivets, or 0.030.','If the drum sticks, back off the star adjuster.'],['PARKING BRAKE','One pedal, one cable, two rear drums. A rusted cable can hold a brake on.','TEST: drive it, then compare both rear drums with a heat gun. They should be close.','Over 100 degrees apart: the hot one is dragging.']],last:'If you hear footsteps, stop. If they stop too, that is an echo.'},
+
+n3:{day:'TUESDAY',truck:'8221729',order:'8221730',title:'DEAD BATTERY',concern:'Battery dead every morning. We put in new ones. Thanks for all you do!!!',
+  clock:['TUESDAY','TUESDAY','HAVE A GOOD NIGHT'],out:['GOOD NIGHT','SEE YOU IN 0 MIN'],
+  intro:[['S',"It's Tuesday."],['M','It was Tuesday yesterday.'],['S','That was a long one.'],['S','Dead battery. They put in a new one. It dies.']],
+  sup:()=>[['The truck number is wrong.',["It's one ahead.","It's always one ahead."]],['Is it still Tuesday?',["Until it's done."]],['Where is everybody?',['On the route.','Same route.']]],
+  areas:['engine','cab'],faults:['bat','alt','sw','gnd'],easy:['bat','sw'],posts:[0,0,0,0,0,3,3,3],off:1,
+  hello:["You're the one who fixed it last time.",'It was dead by morning.'],
+  q:f=>[['When does it die?',f==='alt'?['On the route.','It gets slower. Then everybody waits.']:['At night.',"When nobody's in it."]],['Did you leave anything on?',f==='sw'?['I turn it all off.','Then the light in the back is on.']:['No.','I check. Then I go back and check.']],['How old is the battery?',["It's new.","They're all new."]],['How do you get it started?',f==='gnd'?['Some guy jumps it. It just clicks.','I thought it was you.']:['Some guy jumps it.','I thought it was you.']],['Does anybody else drive it?',['No.','The seat gets moved.']]],
+  parts:{bat:{n:'BATTERY',s:'BATT',w:'battery',k:2,b:'BATTRY'},alt:{n:'ALTERNATOR',s:'ALT',w:'alternator',k:2,b:'ALTERN'},sw:{n:'CARGO LAMP SWITCH',s:'SWITCH',w:'lamp',k:2,b:'SWITCH'},gnd:{n:'GROUND CABLE',s:'GROUND',w:'ground',k:2,b:'GROUND'}},
+  tests:[
+    {id:'charge',w:'battery',l:'CHARGE IT',m:30,realOnly:1,s:'beep',r:()=>(S.charged=1,{t:'(Charged. 12.6 volts.)',n:'CHARGED: 12.6 V'})},
+    {id:'load',w:'battery',l:'LOAD TEST THE BATTERY',m:10,e:1,s:'crank',tip:'Load test the battery. A good one stays above 9.6 volts while it works.',pre:()=>S.charged?null:{t:'(8.2 volts. Too flat to test. Charge it first.)'},r:f=>f==='bat'?{bad:1,lcd:'6.10V',t:'(Under load: 6.1 volts.)',n:'BATTERY LOAD TEST: 6.1 V'}:{lcd:'10.4V',t:'(Under load: 10.4 volts.)',n:'BATTERY LOAD TEST: 10.4 V'}},
+    {id:'volts',w:'alternator',l:'VOLTS WITH IT RUNNING',m:8,s:'starter',pre:()=>S.charged?null:{t:'(It only clicks. Charge the battery first.)'},r:f=>f==='alt'?{bad:1,lcd:'12.1V',t:'(Running: 12.1 volts. Falling.)',n:'CHARGING: 12.1 V'}:{lcd:'14.2V',t:'(Running: 14.2 volts.)',n:'CHARGING: 14.2 V'}},
+    {id:'drop',w:'ground',l:'VOLTAGE DROP, CRANKING',m:8,s:'crank',pre:()=>S.charged?null:{t:'(It only clicks. Charge the battery first.)'},r:f=>f==='gnd'?{bad:1,lcd:'3.10V',t:'(Across the ground cable: 3.1 volts.)',n:'GROUND DROP: 3.1 V'}:{lcd:'0.08V',t:'(Across the ground cable: 0.08 volts.)',n:'GROUND DROP: 0.08 V'}},
+    {id:'draw',w:'fuse',l:'MEASURE THE DRAW, KEY OFF',m:15,s:'tick',r:f=>f==='sw'?{bad:1,lcd:'1.84A',t:'(Key off: 1.84 amps. Something is on.)',n:'KEY OFF DRAW: 1.84 A'}:{lcd:'0.02A',t:'(Key off: 0.02 amps.)',n:'KEY OFF DRAW: 0.02 A'}},
+    {id:'pull',w:'fuse',l:'PULL FUSES ONE AT A TIME',m:15,s:'tick',r:f=>f==='sw'?{bad:1,lcd:'0.02A',t:'(The draw stops at fuse 6. CARGO LAMP.)',n:'FUSE 6 STOPS THE DRAW'}:{lcd:'0.02A',t:'(No change on any of them.)',n:'FUSES PULLED: NO CHANGE'}},
+    {id:'lampt',w:'lamp',l:'TURN IT OFF, LOOK BACK',m:2,e:1,s:'tick',tip:'Get in the cab. Turn the cargo lamp off. Then look behind you. It should be dark.',r:f=>f==='sw'?{bad:1,t:'(Off. The light in the back is still on.)',n:'CARGO LAMP OFF: STAYS LIT'}:{t:'(Off. It is dark back there.)',n:'CARGO LAMP OFF: DARK'}}],
+  scan:f=>({rows:withRows({'BATTERY':(f==='alt'?12.1:14.2)+' V'}),code:0,lab:'BATTERY VOLTS',tr:t=>f==='alt'?.36+Math.sin(t*3)*.01:.66+Math.sin(t*3)*.012}),
+  vl:'SHUT IT OFF, WAIT, START IT',vm:20,vbad:f=>f==='alt'?'Started. Died on the route.':'Click.',vgood:'(It starts.)',
+  hints:{bat:'New is not the same as good. Make it work for it.',alt:'It can only spend what somebody puts back.',sw:'It dies when nobody is in it. So something is on when nobody is in it.',gnd:'Plenty of battery. It just cannot get out.'},
+  lid:['R.T. 11/97','new battery','J. 4/03  new battery','','D.W. 9/16  new battery','sorry'],red:'new battery',
+  end:{ok:[['D','It started.'],['D',"I wasn't in it yet."]],no:[['D',"It's dead."],['D',"At least it's on time."]]},
+  bye:[['S','Good. Tuesday.'],['M','What about it.'],['S',"That's all."]],clk:[['S','You can just wait here.'],['S',"If it's easier."]],
+  man:[['BATTERY','Fully charged and resting: 12.6 volts. A flat battery cannot be tested. Charge it.','TEST: load it for 15 seconds. It must stay above 9.6 volts.'],['CHARGING','The alternator refills the battery while the engine runs.','TEST: measure at the back of it, running. 13.8 to 14.7 volts is good.','Around 12 and falling: it is not charging.'],['CABLES','The battery can be fine and the cable can be bad.','TEST: measure across the ground cable while cranking. Under 0.5 volts is good.','Green powder is not a good sign.'],['DRAW','A parked truck should use almost nothing. Under 0.05 amps.','TEST: key off, meter in line. If it is high, pull fuses until it drops.','The fuse that stops it tells you the circuit.'],['CARGO LAMP','One lamp, one switch on the dash. Fuse 6.','A switch can fail closed. Then the lamp never goes out.']],last:'If the lamp is off and you can still see back there, wait for your eyes to adjust.'},
+
+n4:{day:'TUESDAY',truck:'8221730',order:'8221731',title:"STARTS BUT WON'T RUN",concern:"Starts but wont run. It wants to. Thanks for all you do!!!",
+  clock:['NOT ON SCHEDULE','COME IN','HAVE A GOOD NIGHT'],out:['THANKS','FOR ALL YOU DO'],
+  intro:[['S',"You're not on tonight."],['M',"I'm here."],['S',"Then you're on."],['S',"Starts. Won't run."]],
+  sup:()=>[['The truck number is wrong.',['Which one do you like?']],['Am I on the schedule?',["You're every slot.",'I thought you asked for that.']],S.boots?['Whose boots are those?',["They're standard issue."]]:['Is that driver new?',['First day.','They watched the video. You were good in it.']]],
+  areas:['engine','under'],faults:['filt','pump','iac','egr'],easy:['filt','iac'],posts:[4,4,4,4,4,4,4,4],dip:1,
+  hello:["Sorry. It's my first day.",'It was my first day yesterday, too.'],
+  q:f=>[['What does it do?',['It starts.','Then it thinks about it.']],['How long does it run?',['Long enough to get to the gate.',"I haven't seen past the gate."]],['Does it run if you hold the gas?',f==='iac'||f==='egr'?['Yes.',"I've been holding the gas."]:['No. It quits faster.','Sorry.']],['Did anybody train you?',['There was a video.','You were in it.']],['How many are on your route?',['Five of us.',"I've only seen their boots."]]],
+  parts:{filt:{n:'FUEL FILTER',s:'FILTER',w:'ufilter',k:2,b:'FILTER'},pump:{n:'FUEL PUMP',s:'PUMP',w:'utank',k:2,b:'F.PUMP'},iac:{n:'IDLE AIR VALVE',s:'IAC',w:'iac',k:2,b:'IDLE'},egr:{n:'EGR VALVE',s:'EGR',w:'egr',k:2,b:'E.G.R.'}},
+  tests:[
+    {id:'psi',w:'fuel',l:'FUEL PRESSURE AT THE ENGINE',m:12,e:1,tip:'It dies because it is missing air or missing fuel. Check fuel first. Hook up the pressure gauge at the fuel line. 9 to 13 is good.',r:f=>{const p=pick(f,{filt:3,pump:4},11);return{bad:p<9,psi:p,t:'(It starts. '+p+' PSI. It dies.)'.replace(f?'':' It dies.',''),n:'PRESSURE AT ENGINE: '+p+' PSI'}}},
+    {id:'before',w:'ufilter',l:'PRESSURE BEFORE THE FILTER',m:12,r:f=>{const p=pick(f,{filt:13,pump:4},12);return{bad:p<9,psi:p,t:'(Before the filter: '+p+' PSI.)',n:'BEFORE FILTER: '+p+' PSI'}}},
+    {id:'listen',w:'utank',l:'LISTEN TO THE PUMP',m:3,s:'hum',r:f=>f==='pump'?{bad:1,t:'(It whines. Then it slows down.)',n:'PUMP: WHINES, SLOWS'}:{t:'(Two seconds. Steady. It stops.)',n:'PUMP: STEADY, 2 SECONDS'}},
+    {id:'prop',w:'iac',l:'PROP THE THROTTLE OPEN',m:5,e:1,s:'starter',tip:'Fuel is fine? Then it is air. Prop the throttle open a little. If it stays running, the idle air valve is stuck shut.',r:f=>f==='iac'||f==='egr'?{bad:1,t:'(Propped open, it runs. Let go, it dies.)',n:'THROTTLE PROPPED: RUNS'}:f?{t:'(Propped open, it dies faster.)',n:'THROTTLE PROPPED: DIES'}:{t:'(It runs either way.)',n:'THROTTLE PROPPED: NO CHANGE'}},
+    {id:'egrt',w:'egr',l:'PUSH THE EGR VALVE SHUT',m:8,s:'tick',r:f=>f==='egr'?{bad:1,psi:0,t:'(It was open. Hold it shut and the engine idles.)',n:'EGR HELD SHUT: IDLES'}:{psi:0,t:'(It was already shut.)',n:'EGR: ALREADY SHUT'}}],
+  scan:f=>{const u=now%7,rpm=!f?750+wob1(0,1.7)*14:u<1.2?180:u<4.2?820-Math.max(0,u-2)*300+wob1(0,9)*50:0;return{rows:withRows({'ENGINE SPEED':Math.round(Math.max(0,rpm))+' RPM','COOLANT TEMP':f?'74 F':'197 F','FUEL LOOP':f?'OPEN':'CLOSED','MANIFOLD PRES':pick(f,{egr:'71 KPA',iac:'44 KPA'},'36 KPA'),'BLOCK LEARN':pick(f,{filt:'151',pump:'154'},'128'),'IDLE AIR':pick(f,{iac:'160 COUNTS',egr:'145 COUNTS'},'18 COUNTS')}),
+    code:pick(f,{iac:35,egr:32,filt:44,pump:44},0),lab:'ENGINE SPEED',tr:t=>{const v=((t%7)+7)%7;return!f?.5+Math.sin(t*2)*.01:v<1.2?.12:v<4.2?Math.max(0,.55-Math.max(0,v-2)*.2):0}}},
+  vl:'START IT, DRIVE IT, VERIFY',vm:15,vbad:()=>'Started. Died at the gate.',vgood:'(It runs. It keeps running.)',
+  hints:{filt:'Measure in two places. The trouble is between them.',pump:'Measure at the front. Then measure at the back. If both are low, listen to it.',iac:'It can breathe when you hold its mouth open.',egr:'It is breathing its own exhaust. Look behind the throttle body.'},
+  lid:['R.T. 1/95','ran fine for me','J. 8/04  ran fine for me','','D.W. 2/17  ran for a while.','went with it.'],red:'it waits for me',
+  end:{ok:[['D',"It's still going."],['D','How do I make it stop?']],no:[['D','It stopped.'],['D',"I'll wait in it."]]},
+  bye:[['S','One more.'],['M','You said that yesterday.'],['S','It was one more yesterday, too.']],clk:[['S',"It's never said that before."]],
+  man:[['WHY IT DIES','It starts, so it has spark. It dies because it runs out of air or fuel.','TEST: prop the throttle open a little. If it stays running, the trouble is idle air.'],['FUEL SUPPLY','Tank, pump, filter, engine, in that order. 9 to 13 PSI all the way.','TEST: measure before the filter and at the engine. If only the engine is low, the filter is plugged.','If both are low: the pump.'],['FUEL PUMP','Key on: it runs two seconds and stops. That is normal.','A tired pump whines and slows.'],['IDLE AIR VALVE','Lets air around the shut throttle so it can idle. Normal idle: 5 to 30 counts.','Over 100 counts: the computer is asking for air and not getting it. Code 35.'],['EGR VALVE','Lets a little exhaust back in on the road. At idle it must be shut.','Stuck open: it dies at idle, manifold pressure goes over 60 KPA, code 32.','TEST: push it shut by hand.']],last:'If it starts by itself, let it finish.'},
+
+n5:{day:'MONDAY',truck:'8221731',order:'8221727',title:'KEEPS DYING',concern:'Keeps dying. Thanks for all you do!!!',
+  clock:['ALREADY IN','SINCE 03/88','HAVE A GOOD NIGHT'],out:['',''],
+  intro:[['S','Last one.'],['M','Where are you?'],['S','In the back.'],['S','Keeps dying. Put down the right number. It matters this time.']],
+  sup:()=>[['The truck number is wrong.',["That's the first one.","Don't put that."]],['Why is it dark in there?',["I'm on break."]],['What happens after this one?',['You clock out.',"I haven't seen anybody do it."]]],
+  areas:['engine','cab'],faults:['mod','pick','coil','ign'],easy:['mod','ign'],posts:[-1,-1,-1,-1,-1,-1,-1,-1],dip:1,face:1,
+  q:f=>[['When does it die?',['When it gets warm.','Then it gets cold. Then it starts.']],['What goes out first?',f==='ign'?['Everything. All at once.','The lights, too.']:['Just the engine.','The lights stay on.']],['How many times has it died?',()=>{const k=Object.values(G.rec).filter(q=>q.fixed).length;return['Five.',k?'You fixed '+['none','one','two','three','four'][k]+'.':"You didn't fix any."]}],['Do you want to wait inside?',['This is inside.']]],
+  parts:{mod:{n:'IGNITION MODULE',s:'MODULE',w:'dist',k:2,b:'MODULE'},pick:{n:'PICKUP COIL',s:'PICKUP',w:'dist',k:2,b:'PICKUP'},coil:{n:'IGNITION COIL',s:'COIL',w:'coil',k:2,b:'COIL'},ign:{n:'IGNITION SWITCH',s:'IGN SW',w:'key',k:2,b:'IGN SW'}},
+  tests:[
+    {id:'pickt',w:'dist',l:'PICKUP COIL, WIGGLE WIRES',m:10,hot:1,s:'tick',r:f=>f==='pick'?{bad:1,lcd:'OL',t:'(Pickup coil: 920 ohms. You move the wires. No reading.)',n:'PICKUP: OPEN WHEN MOVED'}:{lcd:'920',t:'(Pickup coil: 920 ohms. Steady.)',n:'PICKUP: 920 OHMS'}},
+    {id:'modt',w:'dist',l:'TEST THE MODULE',m:10,hot:1,e:1,s:'beep',tip:'It dies warm. Test the ignition module, at the distributor, on the engine. They quit when they get hot.',r:f=>f==='mod'?{bad:1,lcd:'FAIL',t:'(Module: FAIL.)',n:'MODULE: FAIL'}:{lcd:'PASS',t:'(Module: PASS.)',n:'MODULE: PASS'}},
+    {id:'coilt',w:'coil',l:'COIL RESISTANCE',m:8,hot:1,s:'tick',r:f=>f==='coil'?{bad:1,lcd:'OL',t:'(Secondary: no reading. It is open.)',n:'COIL: OPEN'}:{lcd:'8.2K',t:'(Secondary: 8,200 ohms.)',n:'COIL: 8200 OHMS'}},
+    {id:'wig',w:'key',l:'RUN IT, WIGGLE THE KEY',m:5,e:1,s:'starter',tip:'Get in the cab. Run it and wiggle the key. If everything goes out, it is the switch.',r:f=>f==='ign'?{bad:1,t:'(You touch the key. Everything goes out.)',n:'KEY WIGGLED: ALL POWER LOST'}:{t:'(Nothing happens.)',n:'KEY WIGGLED: NO CHANGE'}}],
+  scan:f=>({rows:withRows({'COOLANT TEMP':isHot()||!real()?'214 F':'104 F'}),code:f==='mod'||f==='pick'?42:0,lab:'ENGINE SPEED',tr:t=>.5+Math.sin(t*2)*.01+(f&&h1(Math.floor(t*4))>.96?-.2:0)}),
+  vl:"DRIVE IT UNTIL IT DOESN'T",vm:20,vbad:f=>f==='ign'?'Died. Everything went out.':'Died warm. Lights stayed on.',vgood:'(It gets warm. It keeps going.)',
+  hints:{mod:'It passes cold. Everything passes cold.',pick:'Move the wires. That is where I found it.',coil:'Let it get warm and measure again. It has a hole in it.',ign:'When it dies, look at the scan tool. If that died too, it was never the engine.'},
+  lid:['R.T.','last one','J.  last one','','D.W.  last one',''],red:'last one',
+  man:[['DIES WARM','Many electrical parts work cold and fail hot. A cold test proves nothing.','Let it idle until it dies. Then test it right away. It stays warm about an hour.'],['WHAT WENT OUT','Engine speed drops to 0 and the scan tool stays on: ignition parts.','The scan tool goes out too: the whole truck lost power. Ignition switch.'],['PICKUP COIL','Tells the module when to fire. In the distributor.','TEST: 500 to 1500 ohms. Move the wires. The reading must not jump.'],['IGNITION MODULE','Fires the coil. Under the distributor cap. The usual one.','TEST: on the tester, hot. PASS or FAIL.','Code 42 can be the module or the pickup.'],['IGNITION COIL','Turns 12 volts into about 30,000.','TEST: secondary, 6,000 to 30,000 ohms, hot. No reading: it is open.']],last:'When you are finished, clock out.'}
+};
+const ORDER=['n1','n2','n3','n4','n5'];
+const N=()=>NIGHTS[S.night],P_=id=>N().parts[id];
+const isHot=()=>S.min-S.warmAt<=60;
+const testsAt=w=>N().tests.filter(t=>t.w===w&&(real()||t.e)&&!(t.realOnly&&!real()));
+const partIds=()=>{const a=Object.keys(N().parts);if(real())return a;const e=N().easy,x=a.find(k=>!e.includes(k)&&(S.night!=='n1'||k==='o2'));return a.filter(k=>e.includes(k)||k===x)};
+const partsAt=w=>partIds().filter(k=>P_(k).w===w);
+const used=id=>S.used.includes(id);
+const note=t=>{const k=t.split(':')[0];S.log=S.log.filter(l=>l.split(':')[0]!==k);S.log.push(t);announce(t)};
+const cost=m=>real()?m:Math.max(2,Math.round(m/2));
+async function spend(m){A.spend=m;await tween('fade',1,.35);await wait(.75);S.min+=m;if(!real())S.min=Math.min(S.min,354);S.away=true;A.spend=0;await tween('fade',0,.35)}
+async function late(){ // realistic only: the shift ends at six whether the truck is finished or not
+  if(!real()||S.min<360||S.ending)return false;
+  S.ending='late';await say('SUPERVISOR',"It's six. Leave it.");resolveEnd();return true;
+}
+async function runTest(t){
+  A.test=null;await spend(cost(t.m));
+  const b=real()&&t.pre&&t.pre();if(b){sfx.tick();await say(null,b.t);return late()}
+  const cold=real()&&t.hot&&!isHot(),f=cold?null:fault(),o=t.r(f);
+  if(t.open)S.open[t.open]=1;
+  A.lcd=o.lcd||'';A.psi=o.psi||0;A.tid=t.id;A.test=t.w;if(sfx[t.s])sfx[t.s]();await wait(1.5,true);
+  await say(null,o.t);note(o.n+(cold?' COLD':''));S.done[t.id]={bad:!!o.bad,cold};
+  if(cold&&!S.toldCold){S.toldCold=1;await say(null,'(The engine is cold.)')}
+  if(!real()&&!(t.id==='charge'))await say(null,o.bad?'(That is not normal. It needs a new '+P_(S.fault).n.toLowerCase()+'.)':'(That is normal.)');
+  return late();
+}
+async function install(id){
+  const p=P_(id);
+  if(S.hand!==id){await say('MECHANIC',S.hand?"Wrong part. I'm holding the "+P_(S.hand).n.toLowerCase()+'.':'I need the part first.');return}
+  A.test=null;sfx.ratchet();await spend(cost(30));S.hand=null;S.used.push(id);S.running=false;S.verified=false;
+  if(id===S.fault&&!S.fixed){if(S.duds>0){S.duds--;S.badOnes++}else S.fixed=true}
+  if(p.w==='front'||p.w==='rear')S.open[p.w]=1;
+  note('REPLACED: '+S.used.map(k=>P_(k).s).join(' ').slice(-21));
+  await say(null,'('+p.n[0]+p.n.slice(1).toLowerCase()+' replaced. Verify it.)');await late();
+}
+async function verify(){
+  if(!S.running)sfx.starter();S.open={};await spend(cost(N().vm));S.running=true;S.hotAt=S.warmAt=S.min;const f=fault();
+  if(f){S.verified=false;const c=N().scan(f).code,b=N().vbad(f);note('ROAD TEST: '+b.toUpperCase().split('.')[0].slice(0,21));
+    await say(null,'('+b+(c?' Code '+c+' came back.':'')+')');if(S.used.length)await say(null,'(Wrong part, or a bad one.)')}
+  else{S.verified=true;note('ROAD TEST: GOOD');await say(null,N().vgood)}
+  await late();
+}
+async function idleHot(){await spend(20);S.warmAt=S.min;S.running=true;const f=fault();
+  if(!f)await say(null,'(It idles. It does not die.)');
+  else if(f==='ign'){A.dead=1;await say(null,'(It died. The scan tool went out with it.)');note('DIED WARM: ALL POWER LOST');A.dead=0}
+  else{await say(null,'(It died. Engine speed: 0. The scan tool stayed on.)');note('DIED WARM: SCAN TOOL STAYED ON')}
+  await late()}
+
+// What is written inside the cover of the manual. This is where the help is.
+function cover(){
+  const h=[],bad=Object.keys(S.done).find(k=>S.done[k].bad&&!S.done[k].cold),n=Object.keys(S.done).length;
+  if(!real()){
+    if(S.verified)return['It is fixed. Go to the supervisor and close the work order.','Sign for the number that is on the TRUCK. Not the one on the paper.'];
+    if(S.used.includes(S.fault))return['You changed it. Now go to the scan tool, in the garage, and test drive it.'];
+    if(bad)return[S.hand===S.fault?'You have the part. Take it to where you found the problem and put it in.':'You found it. Get a new '+P_(S.fault).n.toLowerCase()+' from the parts shelf.','Then put it in the truck, and test drive it.'];
+    const t=N().tests.find(t=>t.e&&!S.done[t.id]);return[t?t.tip:'Look again.',({engine:'Open the hood.',front:'Tap the front wheel.',rear:'Tap the rear wheel.',cab:'Get in the cab.',under:'Get under it.'})[t&&areaOf(t.w)]||''];
+  }
+  h.push(['Look at all of it before you change any of it. R.T.','It has always been this truck. J.','Do not trust the first new one. D.W.'][ORDER.indexOf(S.night)%3]);
+  if(n>=3||S.min>=210)h.push(N().hints[S.fault]);
+  if(S.used.length>=2&&!S.fixed)h.push('I tried that one. Twice.');
+  return h;
+}
+const areaOf=w=>({under:'under',cab:'cab',ufilter:'under',utank:'under',ucable:'under',fuse:'cab',lamp:'cab',key:'cab',dash:'cab',front:'front',rear:'rear'})[w]||'engine';
+
+// Which 3D pieces are in view, and what the labels and dials say.
+const TOOL={psi:'gauge',heat:'gun',clamp:'clamp',load:'mBat',charge:'mBat',volts:'mAlt',drop:'mGnd',prop:'prop',pickt:'mDis',modt:'mDis',coilt:'mCoi',pads:'fVern',shoes:'rVern',drumt:'uGun',before:'uGauge',draw:'cMeter',pull:'cMeter'};
+const odometer=()=>{const b=S.night==='n5'?388.4:S.night==='n4'?20417.2:S.night==='n3'?61180.9:88214.6;return Math.max(0,b-(S.min-120)*.93-S.visits*1.7).toFixed(1).padStart(7,'0')};
+function sceneState(name){
+  const v=id=>id+(used(id)?'1':'0'),on=A.test===name,tool=on&&TOOL[A.tid],f=fault(),a=areaOf(name);let g;
+  if(name==='face')g=['face'];
+  else if(a==='under')g=['uBase','uTank',v('filt'),v('pump'),v('cable'),...(S.bootsOn?[S.bootsOn]:[])];
+  else if(a==='cab')g=['cBase',v('sw'),v('ign')];
+  else if(a==='front')g=S.open.front?['fBase','fOpen',used('pad')?'pad1':S.fault==='pad'&&S.night==='n2'?'pad0':'padOk',...(used('hub')?['hub1']:[])]:['fBase','fWheel'];
+  else if(a==='rear')g=S.open.rear?['rBase','rOpen',used('shoe')?'shoe1':S.fault==='shoe'?'shoe0':'shoeOk']:['rBase','rWheel'];
+  else{g=['base',...['inj','reg','ect','purge','o2','bat','alt','coil','egr','iac','gnd'].map(v),used('mod')||used('pick')?'mod1':'mod0','pv',on&&A.tid==='unplug'?'conOut':'conIn',on&&A.tid==='vac'?'vacOff':'vacOn'];if(S.fault==='gnd'&&!used('gnd'))g.push('corr');if(A.dip&&name==='engine')g.push('dip')}
+  if(tool)g.push(tool);
+  return{g,no:N().truck,lid:N().lid,red:S.used.length>0,redT:N().red,psi:on?A.psi:0,lcd:on?A.lcd:'',cab:a==='cab',odo:a==='cab'?odometer():0,fuel:.35,volt:S.running?(f==='alt'?.38:.62):.4,cel:S.running?N().scan(f).code>0:true,brk:S.night==='n2'};
+}
+const sceneFx={drip:()=>A.tid==='unplug'&&fault()==='inj'};
+
+// ---------------------------------------------------------------- 6b views
+const SIGN=[0,8,5,-6,9,7,14,-9,18,6,23,-2,28,5,34,-7,40,4,58,1]; // your signature
+const signature=(x,y,c=C.paperInk,k=1)=>L(c,SIGN.map((v,i)=>i%2?y+v*k:x+v*k),2,.3);
+// Where the driver is standing. Only ever changes while you are in another view.
+const POST=[[46,236,.6],[72,262,.82],[96,304,1.12],[272,392,2.1]];
+const LCD=hex('#0c1a14'),LCDT=hex('#8fd6a0'),LCDD=hex('#47735a');
+const DRV=()=>+S.night[1];
+const unfixed=()=>ORDER.filter(k=>G.rec[k]&&!G.rec[k].fixed&&k!==S.night);
+
+const stackRows=a=>a.map((q,i)=>row(i+1,356-30*(a.length-i),q[0],q[1],q[2]||{}));
+const LABEL={throttle:'Throttle body',fuel:'Fuel line',coolant:'Coolant sensor',canister:'Vapor canister',exhaust:'Exhaust',battery:'Battery',alternator:'Alternator',ground:'Ground cable',iac:'Idle air valve',egr:'EGR valve',dist:'Distributor',coil:'Ignition coil',ufilter:'Fuel filter',utank:'Fuel tank',ucable:'Parking brake',fuse:'Fuse panel',lamp:'Lamp switch',key:'Ignition',front:'Front wheel',rear:'Rear wheel'};
+// Where things are if there is no 3D: x, y, w, h on the drawn version.
+const FLAT={throttle:[114,112,92,84],fuel:[220,104,68,76],coolant:[122,222,78,54],canister:[20,196,72,98],exhaust:[216,226,80,78],lid:[20,88,78,84],battery:[236,84,70,60],alternator:[210,306,60,44],ground:[212,160,50,40],iac:[150,196,48,24],egr:[164,84,46,26],dist:[96,196,44,40],coil:[98,160,40,30],dip:[186,270,30,40],ufilter:[30,90,90,60],utank:[30,170,110,70],ucable:[190,200,100,70],fuse:[220,190,80,60],lamp:[220,120,80,50],key:[150,250,60,60],dash:[90,110,110,60]};
+const flat=k=>{const[x,y,w,h]=FLAT[k];return{x,y,w,h}};
+const overSpots=(over,list)=>list.filter(k=>testsAt(k).length||partsAt(k).length).map(k=>({...BAY.spot(k,flat(k),over),label:LABEL[k],act:()=>go(k,false)}));
+const partView=(w,over)=>({title:LABEL[w],
+  spots:()=>[...stackRows([...testsAt(w).map(t=>[t.l+' '+cost(t.m)+'M',()=>runTest(t),{done:!!S.done[t.id]}]),...partsAt(w).map(id=>['REPLACE '+P_(id).n+' '+cost(30)+'M',()=>install(id),{done:S.hand!==id}])]),backTo(over),...paper()],
+  enter(){A.test=null;amb({hum:.05})},
+  draw(){ // only seen without 3D
+    clear(C.dark);const on=A.test===w;P(C.steelD,[24,40,296,34,300,226,20,230]);
+    const kind={front:1,rear:1}[w]?'wheel':/fuel|before|ufilter|egr/.test(w)?'pipe':'box';
+    if(kind==='wheel'){E(C.black,160,136,92,92);E(S.open[w]?C.rust:C.whiteD,160,136,66,66);E(C.steelD,160,136,22,22)}
+    else if(kind==='pipe'){L(C.ink,[-10,150,120,140,200,150,330,130],26);L(C.brass,[-10,150,120,140,200,150,330,130],20);E(C.steelD,160,140,40,30)}
+    else{R(C.dark2,96,80,128,104);R(C.steel,112,96,96,40);L(C.ink,[160,80,176,44,300,30],7)}
+    TC(LABEL[w].toUpperCase(),160,44,C.text);
+    if(on&&(A.lcd||A.tid==='psi'||A.tid==='before')){R(C.yellowD,98,184,124,44);box(LCD,106,192,108,28);TC(A.lcd||A.psi+' PSI',160,200,LCDT)}
+  }});
+
+const VIEWS={
+  title:{title:'Dead Letter Office. Vehicle maintenance.',spots(){const sv=loadRun(),r=[];
+      if(sv)r.push(['CONTINUE: '+(NIGHTS[sv.step]||NIGHTS.n1).title,()=>{G=sv;resolveEnd('go')}]);
+      r.push(['EASY: SAYS WHAT IT MEANS',()=>{newRun('easy');resolveEnd('go')}],['REALISTIC: READ THE MANUAL',()=>{newRun('real');resolveEnd('go')}]);
+      return r.map((q,i)=>row(i+1,396-31*(r.length-i),q[0],q[1]))},draw(){
+    sky([C.sky0,C.sky1,C.sky2],0,230);stars(0,0,160);
+    P(C.hill2,[-5,214,60,200,140,212,230,196,325,212,325,250,-5,250],{w:1});box(C.road,0,244,W,H);
+    P(C.whiteD,[24,150,296,150,296,262,24,262]);R(C.steelD,18,140,284,14);
+    for(let i=0;i<3;i++){R(i===1?C.amberD:C.dark2,40+i*84,176,66,86);if(i!==1)for(let k=0;k<5;k++)L(C.ink,[42+i*84,190+k*15,104+i*84,190+k*15],1)}
+    mailTruck(157,262,.27,{});glow(C.amber,157,264,100,40,.35);
+    TC('VEHICLE MAINTENANCE',160,158,C.sky0);TC('DEAD LETTER',160,36,C.text,3,C.redD);TC('OFFICE',160,78,C.text,3,C.redD);
+    const e=loadEnds();TC(e.length?'ENDINGS: '+e.length+' OF 3':'FIVE NIGHTS',160,122,C.dim);
+  }},
+  card:{title:'',spots:()=>[],draw(){clear(C.black);TC(S.back?'TUESDAY':N().day,160,150,C.text,3);TC('2:00 AM',160,200,C.dim,2);TC(S.back?'COMEBACK':'TRUCK '+DRV()+' OF 5',160,244,C.whiteD)}},
+
+  punch:{title:'The time clock',spots(){return A.punch?[]:[{x:206,y:214,w:98,h:120,label:'Swipe your card',act:async()=>{
+      await tween('card',1,.45);sfx.beep();A.punch=1;await wait(.5);await tween('card',0,.4);await wait(1.2,true);resolveEnd()}}]},draw(){
+    clear(C.steelD);for(let i=0;i<9;i++)for(let k=0;k<6;k++)R(C.whiteD,(k-.5)*62+(i%2)*31-20,i*46,60,44,{w:1});
+    R(C.dark2,30,50,212,250);R(C.dark,40,66,162,82);box(LCD,48,74,146,66);
+    const c=S.back?['WELCOME BACK','TUESDAY','HAVE A GOOD NIGHT']:N().clock,o=S.back?['OUT 6:00 AM','IN  6:00 AM']:N().out;
+    if(!A.punch){TC(clock(S.min),121,82,LCDT,2);TC('SWIPE CARD',121,116,LCDD)}
+    else if(S.over){TC(o[0],121,84,LCDT,o[0].length<8?2:1);TC(o[1],121,116,LCDT)}
+    else{TC(c[0],121,82,LCDT);TC(c[1],121,98,LCDT);TC(c[2],121,120,LCDD)}
+    for(let i=0;i<12;i++)R(C.steel,72+(i%3)*28,164+Math.floor(i/3)*28,22,20,{w:1});
+    R(C.black,212,62,16,238);R(C.ink,216,60,8,242,{w:0});
+    const y=214-Math.sin(A.card*Math.PI)*130,x=206-Math.min(1,A.card*3)*40*(A.card>0&&A.card<1?1:0);
+    push(x,y);R(C.paper,0,0,98,120);R(C.blue,0,0,98,20,{w:1});T('U.S.P.S.',ox+18,oy+4,C.paper);pop();
+    push(x,y);T('UNIT 9',ox+10,oy+26,C.paperInk);R(C.sky2,12,46,32,38,{w:1});if(S.night!=='n5'){P(C.beanie,[17,56,28,48,39,56]);R(C.skin2,19,57,18,16,{w:1})}signature(20,102);pop();
+  }},
+
+  office:{title:'The supervisor',
+    enter(){amb({hum:.05})},
+    spots(){const s=S.back?[['The truck number is wrong.',["It's right this time."]],['Who drove it here?',['Nobody signed for it.']],['Is it the same problem?',['It says so.','You said it was closed.']]]:N().sup();
+      return[...s.map(([q,a],i)=>row(i+1,238+i*30,q,async()=>{await say('MECHANIC',q);for(const l of a)await say('SUPERVISOR',l);S.asked['s'+q]=1},{done:S.asked['s'+q]})),
+        row(4,328,'CLOSE THE WORK ORDER',async()=>{
+          if(!S.used.length&&!S.sure){S.sure=1;await say('SUPERVISOR',"You didn't change anything.");await say('SUPERVISOR',"I don't mind.");return}
+          if(S.used.length&&!S.verified&&!S.sure){S.sure=1;await say('SUPERVISOR',"You didn't verify it.");await say('SUPERVISOR',"I don't mind.");return}
+          await go('close',false)}),backTo('bay'),...paper()]},
+    draw(){const gone=S.night==='n5';
+      clear(C.steelD);R(C.dark2,-5,-5,330,40);P(gone?C.dark:C.paperS,[24,40,296,40,296,300,24,300]);
+      for(let i=0;i<5;i++)R(gone?C.dark2:C.paper,40+i*46,54+h1(i+3)*8,34,26,{w:1}); // schedule: every slot is the same name
+      for(let i=0;i<5;i++)signature(43+i*46,66+h1(i+3)*8,C.paperInk,.45);
+      if(gone){P(C.black,[118,226,122,120,198,120,202,226]);R(C.dark2,130,130,60,70)} // the chair
+      else{push(160,178,1.05);bust('SUPERVISOR',{talk:D&&D.who==='SUPERVISOR'&&D.n<D.text.length});pop()}
+      L(C.ink,[24,40,296,40,296,300,24,300,24,40],5);P(C.white,[60,42,96,42,40,230,26,230],{w:0,a:.12});
+      R(C.brown,-5,226,330,22);if(!busy&&!D)box(C.black,0,234,W,H);
+    }},
+
+  order:{title:'The work order',spots:()=>[{...backTo(A.from||'bay'),bar:'< BACK'}],draw(){
+    clear(C.dark);R(C.brown,10,14,300,344);R(C.paper,20,34,280,318);R(C.steelL,124,8,72,22);
+    TC('WORK ORDER',160,40,C.paperInk,2);const f=S.finalOrder;
+    T('TRUCK   '+(f?'NONE':orderNo()),32,74,C.paperInk);T('CONCERN',32,92,C.brownD);
+    L(C.paperS,[30,90,290,89],1,.4);
+    wrap(f?'Somebody is in the garage at night. Thanks for all you do!!!':(S.back?'COMEBACK. ':'')+N().concern,31).forEach((l,i)=>T(l,40,108+i*16,C.paperInk));
+    L(C.paperS,[30,176,290,175],1,.4);if(f)return;T('FOUND SO FAR',32,181,C.brownD);
+    if(!S.log.length)T('NOTHING',40,200,C.brownD);
+    S.log.slice(-7).forEach((l,i)=>T(l.slice(0,33),30,200+i*17,C.paperInk));
+    if(S.hand)T('IN HAND: '+P_(S.hand).n,32,332,C.redD);
+  }},
+
+  manual:{title:'The service manual',spots(){const n=pages().length;return[{...backTo(A.from||'bay')},
+      {x:82,y:366,w:72,h:32,label:'Previous page',bar:'< PREV',act:()=>{A.page=(A.page+n-1)%n;sfx.paper();announce(pages()[A.page].join(' '))}},
+      {x:158,y:366,w:64,h:32,label:'Next page',bar:'NEXT >',act:()=>{A.page=(A.page+1)%n;sfx.paper();announce(pages()[A.page].join(' '))}}]},
+    draw(){clear(C.dark2);R(C.redD,6,12,308,344);const pg=pages(),c0=A.page===0;R(c0?C.brown:C.paper,14,18,292,330);L(C.paperS,[20,18,20,346],2);
+      const p=pg[A.page];T(p[0],30,30,c0?C.ink:C.redD);L(C.paperInk,[28,47,294,46],2);let y=c0?64:58;
+      for(const para of p.slice(1)){for(const l of wrap(para,32)){T(l,32+(c0?Math.sin(y)*1.5:0),y,c0?C.blueD:C.paperInk);y+=c0?18:15}y+=c0?14:8}
+      T((A.page+1)+' OF '+pg.length,32,328,c0?C.brownD:C.paperS);
+      if(A.page===pg.length-1||c0)signature(216,326,C.blueD);
+    }},
+
+  bay:{title:'The garage',
+    enter(){ // nothing here moves while you can see it
+      if(S.away){S.away=false;S.visits++;const was=S.post;if(!S.back)S.post=N().posts[Math.min(7,S.visits)];S.still=S.post!==was;
+        if(S.used.length&&S.night==='n1'&&!S.back)S.swap=true;if(S.night==='n1'&&(S.visits===4||S.post===4&&was!==4))S.hood=false}
+      amb({hum:S.still?0:S.night==='n5'?.03:.07,wind:S.still?0:.05}); // when something has changed, the lights stop humming
+    },
+    async arrive(){if(!G.told){G.told=1;await run(()=>say(null,'(Somebody left notes inside the manual. Tap MANUAL when you are stuck.)'))}},
+    spots(){const f=POST[S.post],a=N().areas,s=[];
+      if(a.includes('engine'))s.push({x:112,y:212,w:102,h:62,label:S.hood?'Look at the engine':'Open the hood',act:async()=>{if(!S.hood){sfx.creak();S.hood=true;await wait(.7)}await go('engine')}});
+      if(a.includes('front'))s.push({x:88,y:266,w:38,h:40,label:'Front wheel',act:()=>go('front')});
+      if(a.includes('rear'))s.push({x:200,y:266,w:38,h:40,label:'Rear wheel',act:()=>go('rear')});
+      if(a.includes('under'))s.push({x:130,y:280,w:66,h:28,label:'Get under it',act:()=>go('under')});
+      if(a.includes('cab'))s.push({x:166,y:150,w:52,h:54,label:'Get in the cab',act:()=>go(N().face&&!S.faced&&!S.back?'face':'cab')});
+      if(S.post===4)s.push({x:98,y:152,w:60,h:52,label:'Talk to the driver',act:()=>go('talk')});
+      else if(f){const y=f[1]-102*f[2];s.push({x:Math.max(2,f[0]-26*f[2]),y,w:52*f[2],h:Math.min(102*f[2],354-y),label:'Talk to the driver',act:()=>go('talk')})}
+      return[...s,{x:242,y:140,w:74,h:112,label:'Parts shelf',act:()=>go('shelf')},
+        {x:236,y:50,w:78,h:66,label:'Supervisor',act:()=>go('office')},
+        {x:8,y:300,w:78,h:56,label:'Scan tool, test drive',act:async()=>{if(!S.scanned){await say(null,'(Plugging in.)');await spend(cost(5));S.scanned=true}await go('scan',false);await late()}},
+        ...paper()]},
+    draw(){
+      clear(C.steelD);for(let i=0;i<6;i++)L(C.dark2,[0,20+i*36,W,20+i*36],1);
+      R(C.dark2,-5,-5,330,18);
+      const o=clip;clip=[10,86,84,236];sky([C.sky0,C.sky1,C.sky2],86,200);stars(0,86,170);box(C.road,0,200,90,40);
+      unfixed().forEach((k,i)=>mailTruck(24+i*17,212+i*3,.115,{lights:S.night==='n5',cab:true}));clip=o; // the ones you left broken
+      L(C.ink,[10,238,10,86,84,86,84,238],4);
+      P(C.steel,[-5,234,325,234,325,405,-5,405]);for(const x of[70,250])L(C.yellowD,[x,236,x+(x-160)*.9,400],3);
+      E(C.steelD,150,340,60,12,{w:0});
+      R(S.night==='n5'?C.dark:C.paperS,240,54,70,56);if(S.night!=='n5'){const c=clip;clip=[241,55,310,110];push(276,92,.36);bust('SUPERVISOR');pop();clip=c}box(C.steelD,241,111,72,12);L(C.ink,[240,54,310,54,310,110,240,110,240,54],3);
+      R(C.dark2,100,60,60,28);box(LCD,104,64,52,20);T(clock(S.min).slice(0,-3).padStart(5),108,68,LCDT);
+      R(C.dark,246,142,66,118);for(let k=0;k<3;k++){R(C.brown,244,172+k*36,70,6,{w:1});for(let i=0;i<4;i++)if(h1(k*9+i)>.25)R(i%2?C.paperS:C.brownD,249+i*15,158+k*36+h1(i+k)*4,12,14-h1(i+k)*4,{w:1})}
+      const p=S.post,fig=()=>{const f=POST[p];if(f)figure(f[0],f[1],f[2],false)};
+      if(p<2)fig();
+      const lift=S.open.front||S.open.rear?8:0;if(lift)for(const x of[108,216])R(C.red,x-8,286,16,16);
+      mailTruck(162,302-lift,.72,{hood:S.hood,no:N().truck,cab:false,noL:S.open.front,noR:S.open.rear});
+      if(p===4){const c=clip;clip=[100,152,222,S.hood?165:210];push(134,186,.3);bust('DRIVER',{v:DRV()});pop();clip=c}
+      const lit=S.night==='n5'?[226]:[100,226];for(const x of[100,226])R(lit.includes(x)&&!(S.night==='n4'&&x===100&&h1(Math.floor(now*7))>.7)?C.white:C.steelD,x-34,14,68,6,{w:1});glow(C.white,162,150,170,190,S.night==='n5'?.04:.09);
+      if(p===2)fig();
+      R(C.red,12,322,78,60);R(C.redD,12,346,78,6,{w:1});R(C.dark2,26,300,46,26);box(LCD,31,304,36,14);for(let i=0;i<3;i++)box(LCDT,33,306+i*4,14+h1(i+Math.floor(now*3))*16,1);
+      if(p===3)fig();if(S.night==='n5')shade(C.black,.22);
+    }},
+
+  talk:{title:'The driver',
+    enter(){amb({hum:.03})},
+    async arrive(){
+      if(S.post>=3&&!S.close&&S.met){S.close=1;await run(async()=>{await say('MECHANIC',S.night==='n1'?'You were by the door.':'You were outside.');await say('DRIVER',S.post===4?"I'm in my truck.":"I haven't moved.")})}
+      else if(!S.met){S.met=1;if(S.post>=3)S.close=1;await run(async()=>{for(const l of N().hello)await say('DRIVER',l)})}
+    },
+    spots:()=>[...N().q(S.fault).map((q,i)=>row(i+1,214+i*29,q[0],async()=>{await say('MECHANIC',q[0]);for(const l of q[1])await say('DRIVER',l);S.asked['d'+i]=1},{done:S.asked['d'+i]})),backTo('bay'),...paper()],
+    draw(){
+      const p=S.post,close=p===3?.22:0,lift=busy||D?0:-30;clear(C.steelD);
+      if(p===0){sky([C.sky0,C.sky1,C.sky2],0,260);stars(0,0,170);box(C.road,0,250,W,H);R(C.ink,-5,-5,24,410);R(C.steelD,300,-5,30,410)}
+      else if(p===4){R(C.white,-5,-5,330,40);P(C.dark,[14,34,306,34,320,330,0,330]);R(C.dark2,60,120,200,220)}
+      else{for(let i=0;i<8;i++)L(C.dark2,[0,20+i*40,W,20+i*40],1);mailTruck(20,300,1.05,{hood:S.hood,no:N().truck})}
+      push(172,184+lift+close*40,1.38+close);bust('DRIVER',{v:DRV(),talk:D&&D.who==='DRIVER'&&D.n<D.text.length,look:0});pop();
+      if(!busy&&!D)box(C.black,0,210,W,H);
+    }},
+
+  face:{title:'The driver',
+    enter(){amb({})},
+    async arrive(){if(!S.met){S.met=1;await run(async()=>{await wait(1.6,true);await say('DRIVER','Hi.');await say('MECHANIC',"I didn't see you.");await say('DRIVER','You had the light in your eyes.')})}},
+    spots:()=>[...N().q(S.fault).map((q,i)=>row(i+1,236+i*30,q[0],async()=>{await say('MECHANIC',q[0]);for(const l of typeof q[1]==='function'?q[1]():q[1])await say('DRIVER',l);S.asked['d'+i]=1},{done:S.asked['d'+i]})),
+      {...backTo('cab'),bar:'SIT',label:'Sit down',act:async()=>{await say('MECHANIC','I need the seat.');await say('DRIVER','Okay.');S.faced=1;await go('cab');await say(null,'(There is nobody in the back.)')}}],
+    draw(){clear(C.dark);push(160,190,1.6);bust('DRIVER',{v:5});pop();if(!busy&&!D)box(C.black,0,232,W,H)}},
+
+  shelf:{title:'The parts shelf',
+    enter(){amb({hum:.06})},
+    spots:()=>[...partIds().map((id,i)=>row(i+1,206+i*29,(S.hand===id?'PUT BACK ':'TAKE ')+P_(id).n+(S.hand===id?'':'  ('+S.stock[id]+')'),async()=>{
+        if(S.hand===id){S.stock[id]++;S.hand=null;sfx.tick();return}
+        if(!S.stock[id]){await say(null,id==='drum'?'(Drums: no.)':'(Out of stock.)');return}
+        if(S.hand)S.stock[S.hand]++;S.stock[id]--;S.hand=id;sfx.paper();
+        if(real()&&!S.dudNote&&S.used.length){S.dudNote=1;await say(null,'(Written on the shelf: FIRST ONE IS USUALLY BAD.)')}
+      },{done:!S.stock[id]&&S.hand!==id})),backTo('bay'),...paper()],
+    draw(){
+      clear(C.dark);R(C.brownD,-5,-5,330,220);for(let k=0;k<2;k++){R(C.dark,10,20+k*92,300,80);R(C.brown,4,96+k*92,312,10)}
+      partIds().forEach((id,i)=>{for(let n=0;n<S.stock[id];n++){const x=20+(i%3)*98+n*7,y=48+Math.floor(i/3)*92-n*6;R(n?C.paperS:C.brown,x,y,74,48);if(n===S.stock[id]-1){R(C.paper,x+6,y+10,60,18,{w:1});T(P_(id).b,x+11,y+12,C.paperInk);T('LOW BID',x+9,y+31,C.redD)}}});
+      R(C.paper,216,136,84,40,{w:1});T('BRAKE',238,139,C.paperInk);T('DRUMS: NO',222,155,C.red);box(C.black,0,202,W,H);
+    }},
+
+  engine:{title:'The engine',
+    enter(){A.test=null;A.dip=0;amb({hum:.05})},
+    spots:()=>[...overSpots('engine',['throttle','fuel','coolant','canister','exhaust','battery','alternator','ground','iac','egr','dist','coil']),
+      {...BAY.spot('lid',flat('lid')),label:'Air cleaner lid',act:()=>go('lid',false)},
+      ...(N().dip?[{...BAY.spot('dip',flat('dip')),label:'Dipstick',act:async()=>{await say(null,'(You pull the dipstick.)');A.dip=1;sfx.creak();await wait(1.2,true);await say(null,'(It keeps coming.)');await say(null,'(It is dry the whole way.)');A.dip=0;await say(null,'(You put it back.)');if(S.night==='n5'&&!S.dipped)await say('MECHANIC','Same as the other one.');S.dipped=1}}]:[]),
+      backTo('bay',true),...paper()],
+    draw(){
+      clear(C.black);P(C.dark2,[-5,-5,325,-5,325,58,286,70,34,70,-5,58]);R(C.steelL,104,36,112,24);TC(N().truck,160,41,C.paperInk);
+      P(C.whiteD,[-5,-5,14,40,8,330,-5,405]);P(C.whiteD,[325,-5,306,40,312,330,325,405]);P(C.dark,[18,74,302,74,312,360,8,360]);
+      P(C.steelD,[100,96,232,96,240,340,92,340]);P(C.rust,[206,92,240,92,250,300,212,300]);P(C.steel,[104,104,204,104,206,204,102,204]);lidArt(58,130,36,false);throttleArt(160,152,34);
+      R(C.black,236,84,70,60);R(C.black,34,210,46,74);E(C.dark,240,328,28,20);E(C.rust,118,216,20,18);
+    }},
+
+  under:{title:'Under the truck',
+    enter(){A.test=null;amb({hum:.02});if(!S.back&&(S.night==='n2'||S.night==='n4')){S.unders++;S.bootsOn=S.unders===(real()?2:1)?(S.night==='n4'?'boots2':'boots'):null}}, // one look only
+    spots:()=>[...overSpots('under',['ufilter','utank','ucable']),...(S.bootsOn&&BAY.ok?[{...(S.bootsOn==='boots2'?{x:120,y:214,w:46,h:86}:{x:184,y:212,w:46,h:86}),label:'Boots',act:async()=>{S.boots=1;await say('MECHANIC','You can wait in the break room.');await say(null,'(They do not move.)')}}]:[]),backTo('bay',true),...paper()],
+    draw(){clear(C.black);box(C.dark,0,250,W,H);R(C.steelD,134,30,40,190);R(C.steelD,30,196,260,18);for(const s of[-1,1])E(C.ink,160+s*132,214,24,46);R(C.rust,190,40,30,150);R(C.dark2,34,150,90,60)}},
+
+  cab:{title:'The cab',
+    enter(){A.test=null;amb({hum:.02})},
+    spots:()=>[...overSpots('cab',['fuse','lamp','key']),{...BAY.spot('dash',flat('dash'),'cab'),label:'Dash',act:()=>go('dash',false)},backTo('bay',true),...paper()],
+    draw(){clear(C.dark);R(C.sky0,20,20,280,90);R(C.dark2,0,110,320,90);E(C.black,160,270,70,70);E(C.dark,160,270,56,56);R(C.steelD,0,160,80,120);R(C.steelD,222,122,76,46)}},
+  dash:{title:'The dash',enter(){amb({hum:.02})},spots:()=>[backTo('cab'),...paper()],
+    async arrive(){if(!S.dashed){S.dashed=1;await run(()=>wait(.8,true))}},
+    draw(){clear(C.dark);R(C.black,40,70,240,120);box(LCD,110,150,100,24);TC(odometer(),160,156,C.text);TC('SERVICE ENGINE SOON',160,100,C.amber)}},
+
+  lid:{title:'The air cleaner lid',spots:()=>[backTo('engine'),...paper()],
+    async arrive(){if(S.used.length&&!G.mine){G.mine=1;await run(async()=>{await wait(2.2,true);await say('MECHANIC',"That's my signature.")})}},
+    draw(){clear(C.dark);lidArt(160,186,150,true);const w=(s,x,y,c)=>TC(s.toUpperCase(),x,y,c,1,C.ink),l=N().lid;
+      l.forEach((t,i)=>w(t,160,[76,92,122,138,218,234][i],[C.white,C.white,C.yellow,C.yellow,C.steelL,C.steelL][i]));
+      if(S.used.length){w('TOMORROW',160,258,C.red);w(N().red,160,273,C.red);signature(138,297,C.red,.8)}}},
+
+  scan:{title:'The scan tool',
+    enter(){amb({motor:S.running?.09:0,hum:.03})},
+    spots:()=>[...stackRows([...(S.night==='n5'&&real()?[['LET IT IDLE UNTIL IT DIES 20M',idleHot]]:[]),[N().vl+' '+cost(N().vm)+'M',verify]]),backTo('bay'),...paper()],
+    draw(){
+      clear(C.redD);R(C.dark2,14,8,292,284);box(LCD,28,22,264,250);L(C.ink,[28,22,292,22,292,272,28,272,28,22],3);
+      if(A.dead){box(C.black,28,22,264,250);return}
+      if(!S.running){TC('ENGINE OFF',160,120,LCDT,2);TC('TEST DRIVE IT TO VERIFY',160,156,LCDD);return}
+      const f=fault(),d=N().scan(f);
+      d.rows.forEach(([a,b],i)=>{T(a,36,26+i*14,LCDD);T(b,284-b.length*8,26+i*14,LCDT)});
+      box(LCDD,36,183,248,1);T(d.lab,36,186,LCDD);const t0=Math.floor(now*30);
+      for(let x=0;x<248;x++){box(LCDT,36+x,246-d.tr((t0-248+x)/30)*42,1,2);if(S.night==='n1'&&x%6===0)box(LCDD,36+x,246-.45*42,2,1)}
+      T(d.code?'CODE '+d.code+'  '+CODES[d.code]:'NO CODES',36,255,LCDT);
+    }},
+
+  close:{title:'Closing the work order',spots(){const f=async n=>{sfx.stamp();S.filed=n;await wait(.5);
+        if(S.night==='n5')await say('SUPERVISOR',n===N().truck?'Good.':"That's not that one.");
+        else{await say('SUPERVISOR',n===orderNo()?"That's the one.":"That's not the one I gave you.");if(n!==orderNo())await say('SUPERVISOR','I like that one better.')}
+        S.ending=S.verified?'verified':'closed';resolveEnd()},a=[N().truck,S.back?String(+N().truck+1):N().order].sort();
+      return[row(1,290,'TRUCK '+a[0],()=>f(a[0])),row(2,320,'TRUCK '+a[1],()=>f(a[1])),backTo('office')]},
+    draw(){clear(C.brownD);R(C.paper,20,20,280,262);TC('WORK ORDER',160,32,C.paperInk,2);TC('WHICH TRUCK DID YOU FIX?',160,76,C.paperInk);
+      wrap('CONCERN: '+N().concern,32).forEach((l,i)=>T(l,32,102+i*16,C.brownD));
+      T('TRUCK',44,190,C.paperInk);T(S.filed||'_______',110,176,C.red,2);T('SIGNED',44,238,C.paperInk);signature(116,240,C.blueD,1.3)}},
+
+  sheet:{title:'The finished work order',spots:()=>[],draw(){
+    clear(C.brownD);R(C.paper,14,14,292,372);TC('SHIFT RECORD',160,26,C.paperInk,2);L(C.paperInk,[28,58,292,57],2);
+    const t=S.min-120,ok=S.fixed;
+    const rows=[['TRUCK',S.filed||'NOT SAID'],['CONCERN',N().title.slice(0,21)],['CAUSE',ok?P_(S.fault).n:'NOT FOUND'],['PARTS USED',String(S.used.length)],['PARTS BAD',S.badOnes?S.badOnes+' (NEW)':'0'],
+      ['VERIFIED',S.verified?'YES':'NO'],['TIME',Math.floor(t/60)+':'+String(t%60).padStart(2,'0')+' OF 4:00'],['ADDRESSED',ok?'YES':'NO'],['MECHANIC','']];
+    rows.forEach(([a,b],i)=>{if(A.sheet>i){T(a,30,70+i*27,C.brownD);T(b,124,70+i*27,C.paperInk);if(i===8){signature(128,292,C.blueD);signature(206,292,C.blueD)}}});
+    if(A.sheet>9){R(null,86,328,150,32,{ink:C.red,w:3});TC('THANK YOU !!!',161,337,C.red)}
+  }},
+
+  choice:{title:'Six in the morning',spots:()=>A.choose?stackRows([['TAKE THE NEXT WORK ORDER',()=>resolveEnd('stay')],['TAKE THE TRUCK OUT',()=>resolveEnd('leave')]]):[],draw(){VIEWS.bay.draw()}},
+
+  // the windshield, from the driver's side
+  drive:{title:'The road',spots:()=>[],draw(){
+    const d=A.dawn,m=(a,b)=>mix(a,b,d);sky([m(C.sky0,C.sky3),m(C.sky1,hex('#8a5a5c')),m(C.sky2,C.amber)],0,190);if(d<.6)stars(0,0,150,40);
+    if(d>.05)glow(C.yellow,176,200,150,90,d*.6);P(m(C.hill,C.hill2),[-5,186,70,172,150,186,240,168,325,184,325,210,-5,210],{w:1});box(m(C.grass,C.grass2),0,196,W,H);
+    P(m(C.road,C.road2),[150,196,172,196,420,400,-120,400]);const s=A.roll;for(let i=0;i<8;i++){const z=((i+1-(s%1))/8),q=z*z,y=196+q*150;box(C.line,160+(z-.5)*2,y,1+q*7,2+q*16)}
+    for(let i=0;i<5;i++){const z=((i+1-((s*.5)%1))/5),q=z*z*z,x=182+q*210,y=198+q*80,k=.08+q*1.1;push(x,y,k);R(C.brownD,-4,0,8,60);P(C.steelL,[-16,-22,-10,-32,10,-32,16,-22,16,4,-16,4]);R(C.red,14,-30,4,16);pop()}
+    if(A.behind)for(let i=0;i<A.behind;i++){glow(C.yellow,40+i*12,70,14,12,.8);box(C.yellow,38+i*12,69,2,2);box(C.yellow,43+i*12,69,2,2)}
+    // pillars, wheel, dash
+    P(C.ink,[-5,-5,26,-5,10,250,-5,250]);P(C.ink,[325,-5,296,-5,312,250,325,250]);R(C.dark2,22,48,62,44,{w:3});if(A.behind){box(C.black,25,51,56,38);for(let i=0;i<A.behind;i++){box(C.yellow,31+i*12,68,3,3);box(C.yellow,37+i*12,68,3,3)}}
+    P(C.dark,[-5,262,60,248,260,248,325,262,325,405,-5,405]);R(C.black,96,262,128,50);TC(A.odo.toFixed(1).padStart(7,'0'),160,268,C.text);if(A.cel)TC('SERVICE ENGINE',160,290,C.amber);
+    E(null,160,372,96,72,{w:9,ink:C.black});R(C.black,70,364,180,12,{w:0});
+    if(A.dim)shade(C.black,A.dim);
+  }},
+  // the shoulder of the road. Somebody has come to help.
+  shoulder:{title:'The side of the road',spots(){const q=A.ask;return q?stackRows(q.map(t=>[t,()=>resolveEnd(t)])):[]},draw(){
+    sky([C.sky0,C.sky1,C.sky2],0,200);stars(0,0,150);P(C.hill2,[-5,206,90,190,200,206,325,186,325,230,-5,230],{w:1});box(C.road,0,222,W,H);
+    push(52,238,.42);R(C.redD,-60,-70,90,62);R(C.red,-84,-46,28,38);P(C.steelD,[20,-68,90,-120,96,-112,30,-52]);E(C.ink,-60,-6,16,16);E(C.ink,10,-6,16,16);pop();if(blink())glow(C.amber,38,206,90,70,.6);
+    if(A.mech){push(190,(busy||D?206:178),1.3);bust('MECHANIC',{talk:D&&D.who==='MECHANIC'&&D.n<D.text.length,closed:A.sigh});pop()}
+  }},
+  end:{title:'The end',spots:()=>A.sheet>6?[{x:60,y:352,w:200,h:34,row:true,mid:true,label:'Clock in again',text:'CLOCK IN AGAIN',act:()=>resolveEnd()}]:[],draw(){
+    clear(C.black);const e=ENDS[A.end];TC(e[0],160,40,C.text,e[0].length>13?2:3,C.redD);TC(e[1],160,86,C.dim);
+    ORDER.forEach((k,i)=>{if(A.sheet>i){const r=G.rec[k]||{};T(NIGHTS[k].truck,24,126+i*32,C.dim);T(NIGHTS[k].title,92,126+i*32,C.text);T(r.fixed?'ADDRESSED':'NOT ADDRESSED',92,140+i*32,r.fixed?C.green:C.red)}});
+    if(A.sheet>5){TC('MECHANIC',120,304,C.dim);signature(164,308,C.white)}if(A.sheet>6)TC('ENDINGS: '+loadEnds().length+' OF 3',160,330,C.whiteD);
+  }}
+};
+for(const w of['throttle','fuel','coolant','canister','exhaust','battery','alternator','ground','iac','egr','dist','coil'])VIEWS[w]=partView(w,'engine');
+for(const w of['ufilter','utank','ucable'])VIEWS[w]=partView(w,'under');
+for(const w of['fuse','lamp','key'])VIEWS[w]=partView(w,'cab');
+for(const w of['front','rear'])VIEWS[w]=partView(w,'bay');
+const ENDS={stay:['COULD NOT DUPLICATE','You took the next one.'],die:['KEEPS DYING','You got as far as the gate.'],out:['DELIVERED','You took it out.']};
+const orderNo=()=>S.back?N().truck:S.swap?N().truck:N().order;
+const pages=()=>[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),[(N().man.length+1)+'. REPLACING PARTS','Change one thing. Test drive it. Look again.','If it comes back, repeat the test. If it fails the same way, the new part is bad.',N().last]];
+function lidArt(x,y,r,big){E(C.steelD,x,y,r,r*.96,{n:big?28:18});E(C.dark2,x,y,r*.92,r*.88,{w:big?2:1,n:big?28:18});E(C.steelD,x,y,r*.12,r*.12)}
+function throttleArt(x,y,r){E(C.steelL,x,y,r*1.15,r,{n:24});E(C.steelD,x,y,r*.9,r*.76,{n:24});E(C.black,x,y+r*.1,r*.66,r*.52);L(C.brass,[x-r*.6,y+r*.14,x+r*.6,y+r*.14],2);R(C.steel,x-r*.2,y-r*.62,r*.4,r*.62)}
+
+// ---------------------------------------------------------------- 6c the engine bay, for real
+// Everything under the hood is a 3D model built below and lit with WebGL2.
+// A still view is refined over about a hundred passes, each with its own light
+// direction and shadow map, which gives soft shadows and real contact shading.
+// The flashlight is live. If WebGL2 is missing, the drawn version is used.
+const BAY=(()=>{
+  const cg=document.getElementById('g');let gl=null,ok=false;
+  // ---- vectors and matrices (column major)
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const norm=a=>{const l=Math.hypot(...a)||1;return[a[0]/l,a[1]/l,a[2]/l]};
+  const mm=(a,b)=>{const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o};
+  const I=()=>[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+  const look=(e,t,up=[0,1,0])=>{const z=norm(sub(e,t)),x=norm(cross(up,z)),y=cross(z,x);return[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1]};
+  const persp=(fx,asp,n,f,sx=0,sy=0)=>{const a=1/Math.tan(fx/2);return[a,0,0,0,0,a*asp,0,0,-sx,-sy,(f+n)/(n-f),-1,0,0,2*f*n/(n-f),0]};
+  const ortho=(r,n,f)=>[1/r,0,0,0,0,1/r,0,0,0,0,-2/(f-n),0,0,0,-(f+n)/(f-n),1];
+  const inv=m=>{const o=[],a=m;const s=[];for(let i=0;i<4;i++){s[i]=[a[i],a[4+i],a[8+i],a[12+i],...[0,1,2,3].map(j=>+(i===j))]}
+    for(let i=0;i<4;i++){let p=i;for(let r=i;r<4;r++)if(Math.abs(s[r][i])>Math.abs(s[p][i]))p=r;[s[i],s[p]]=[s[p],s[i]];const d=s[i][i];for(let c=0;c<8;c++)s[i][c]/=d;
+      for(let r=0;r<4;r++)if(r!==i){const k=s[r][i];for(let c=0;c<8;c++)s[r][c]-=k*s[i][c]}}
+    for(let r=0;r<4;r++)for(let c=0;c<4;c++)o[c*4+r]=s[r][4+c];return o};
+  const xf=(m,p)=>[m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]];
+  const xd=(m,p)=>norm([m[0]*p[0]+m[4]*p[1]+m[8]*p[2],m[1]*p[0]+m[5]*p[1]+m[9]*p[2],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]]);
+  const T3=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1];
+  const RX=a=>{const c=Math.cos(a),s=Math.sin(a);return[1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1]},RY=a=>{const c=Math.cos(a),s=Math.sin(a);return[c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1]},RZ=a=>{const c=Math.cos(a),s=Math.sin(a);return[c,s,0,0,-s,c,0,0,0,0,1,0,0,0,0,1]};
+
+  // ---- materials: colour, r roughness, m metal, g grime and dust, u rust, b bump, f bump frequency
+  const mat=(c,r,m,g,u=0,b=0,f=12)=>({c,r,m,g,u,b,f});
+  const X={
+    cast:mat([.16,.155,.15],.72,.55,.75,.35,.5,16),castAl:mat([.52,.52,.50],.5,.85,.5,0,.34,22),alu:mat([.72,.72,.70],.3,1,.32,0,.05,30),
+    cover:mat([.03,.042,.062],.34,.05,.4,.16,.07,8),steel:mat([.55,.54,.52],.33,1,.35,.14,.03,20),zinc:mat([.62,.57,.42],.34,1,.35,.12,.03,20),
+    chrome:mat([.86,.86,.87],.12,1,.15),brass:mat([.78,.55,.24],.3,1,.28,0,.05,24),rust:mat([.30,.17,.11],.86,.15,.3,.95,.7,14),
+    rubber:mat([.02,.02,.021],.55,0,.3,0,.05,26),hose:mat([.016,.016,.018],.46,0,.3,0,.04,18),plastic:mat([.026,.026,.028],.4,0,.32,0,.08,34),
+    loom:mat([.018,.018,.019],.46,0,.28),paint:mat([.66,.67,.66],.26,0,.26,.14,.02,6),paintD:mat([.5,.51,.5],.36,0,.42,.2,.03,6),
+    dark:mat([.05,.05,.052],.8,.1,.9,.35,.4,7),insul:mat([.045,.045,.045],.93,0,.7,0,.9,5),tank:mat([.66,.64,.52],.4,0,.4),amber:mat([.62,.36,.10],.35,0,.35),
+    red:mat([.45,.03,.02],.42,0,.4),orange:mat([.75,.2,.03],.4,0,.15),yellow:mat([.78,.52,.04],.42,0,.28),blue:mat([.05,.12,.35],.42,0,.35),cap:mat([.09,.045,.03],.38,0,.35),
+    fin:mat([.09,.09,.09],.6,.7,.6,0,.1,30),glass:mat([.8,.8,.76],.16,0,.05),clean:mat([.5,.5,.5],.3,0,.05)
+  };
+  const fresh=m=>({...m,g:0,u:0});
+
+  // ---- mesh building. Groups can be switched on and off (old part, new part, test tools).
+  const groups={};let G=null,Mx=I(),FR=false;const ms=[];
+  const grp=n=>{G=groups[n]||(groups[n]={v:[],i:[]})};
+  const rep=(n,f)=>{grp(n+'0');f();FR=true;grp(n+'1');f();FR=false}; // the part as found, then new out of the box
+  const at=(m,f)=>{ms.push(Mx);Mx=mm(Mx,m);f();Mx=ms.pop()};
+  const move=(x,y,z,f)=>at(T3(x,y,z),f);
+  const vert=(p,n,m,uv)=>{const q=xf(Mx,p),d=xd(Mx,n);G.v.push(...q,...d,...m.c,m.r,m.m,FR?0:m.g,FR?0:m.u,m.b,m.f,uv?uv[0]:-1,uv?uv[1]:-1);return G.v.length/17-1};
+  const quad=(a,b,c,d)=>G.i.push(a,b,c,a,c,d);
+  function rbox(w,h,d,r,m,uvTop){ // rounded box, centred
+    const H=[w/2,h/2,d/2];r=Math.min(r,...H.map(v=>v*.98));const st=[0,.42,1];
+    const ax=k=>{const a=H[k]-r;return[-H[k],-a-r*(1-st[1])*.72,-a,a,a+r*(1-st[1])*.72,H[k]]};
+    for(let k=0;k<3;k++)for(const s of[-1,1]){const u=(k+1)%3,v=(k+2)%3,U=ax(u),V=ax(v),id=[];
+      for(let i=0;i<6;i++)for(let j=0;j<6;j++){const p=[0,0,0];p[k]=s*H[k];p[u]=U[i];p[v]=V[j];
+        const q=p.map((x,z)=>Math.max(-(H[z]-r),Math.min(H[z]-r,x))),n=norm(sub(p,q));
+        const uv=uvTop&&k===uvTop.k&&s===uvTop.s?uvTop.f(p[0]/w+.5,p[1]/h+.5,p[2]/d+.5):null;id.push(vert(add(q,mul(n,r)),n,m,uv))}
+      for(let i=0;i<5;i++)for(let j=0;j<5;j++){const a=id[i*6+j],b=id[i*6+j+6],c=id[i*6+j+7],e=id[i*6+j+1];s>0?quad(a,b,c,e):quad(a,e,c,b)}}
+  }
+  const box3=(x,y,z,w,h,d,r,m,uv)=>move(x,y,z,()=>rbox(w,h,d,r,m,uv));
+  function lathe(pr,m,seg=28,uvf=null,arc=Math.PI*2){ // profile of [radius,y], around y
+    const ns=[];for(let i=0;i+1<pr.length;i++){const dr=pr[i+1][0]-pr[i][0],dy=pr[i+1][1]-pr[i][1],l=Math.hypot(dr,dy)||1;ns.push([dy/l,-dr/l])}
+    for(let i=0;i+1<pr.length;i++){const f=(a,b)=>b&&a[0]*b[0]+a[1]*b[1]>.72?[a[0]+b[0],a[1]+b[1]]:a,n0=f(ns[i],ns[i-1]),n1=f(ns[i],ns[i+1]);let pa,pb;
+      for(let s=0;s<=seg;s++){const t=s/seg*arc,c=Math.cos(t),q=Math.sin(t),P0=[pr[i][0]*c,pr[i][1],pr[i][0]*q],P1=[pr[i+1][0]*c,pr[i+1][1],pr[i+1][0]*q];
+        const a=vert(P0,norm([n0[0]*c,n0[1],n0[0]*q]),m,uvf&&uvf(P0)),b=vert(P1,norm([n1[0]*c,n1[1],n1[0]*q]),m,uvf&&uvf(P1));if(s)quad(pa,pb,b,a);pa=a;pb=b}}
+  }
+  const cyl=(r,h,m,bv=.04,seg=26)=>lathe([[0,0],[r-bv,0],[r,bv],[r,h-bv],[r-bv,h],[0,h]],m,seg); // stands on y=0
+  function hex(r,h,m){for(let i=0;i<6;i++){const a=i*Math.PI/3,b=a+Math.PI/3,n=[Math.cos(a+Math.PI/6),0,Math.sin(a+Math.PI/6)],p=(t,y,k=1)=>[Math.cos(t)*r*k,y,Math.sin(t)*r*k],n2=norm(add(n,[0,.9,0]));
+      quad(vert(p(a,0),n,m),vert(p(a,h*.86),n,m),vert(p(b,h*.86),n,m),vert(p(b,0),n,m));quad(vert(p(a,h*.86),n2,m),vert(p(a,h,.86),n2,m),vert(p(b,h,.86),n2,m),vert(p(b,h*.86),n2,m));
+      const c=vert([0,h,0],[0,1,0],m);G.i.push(c,vert(p(b,h,.86),[0,1,0],m),vert(p(a,h,.86),[0,1,0],m))}}
+  const bolt=(x,y,z,r=.13,m=X.zinc,rot=null)=>at(rot?mm(T3(x,y,z),rot):T3(x,y,z),()=>{cyl(r*1.55,r*.3,m,.01,18);move(0,r*.3,0,()=>at(RY(x*7+z*3),()=>hex(r,r*1.1,m)))});
+  const curve=(pts,n)=>{const o=[];for(let i=0;i+1<pts.length;i++){const p0=pts[i-1]||pts[i],p1=pts[i],p2=pts[i+1],p3=pts[i+2]||p2;for(let k=0;k<n;k++){const t=k/n,t2=t*t,t3=t2*t;o.push([0,1,2].map(a=>.5*(2*p1[a]+(p2[a]-p0[a])*t+(2*p0[a]-5*p1[a]+4*p2[a]-p3[a])*t2+(3*p1[a]-p0[a]-3*p2[a]+p3[a])*t3)))}}o.push(pts[pts.length-1]);return o};
+  function tube(pts,r,m,{seg=12,n=10,rib=0,ribs=0,cap=true}={}){
+    let c=curve(pts,n);
+    if(rib){ // corrugated: resample evenly, then alternate the radius
+      let L=0;const d=[0];for(let i=1;i<c.length;i++)d.push(L+=Math.hypot(...sub(c[i],c[i-1])));const N=Math.min(520,Math.floor(L/ribs*4)),o=[];let j=1;
+      for(let i=0;i<=N;i++){const t=L*i/N;while(j<d.length-1&&d[j]<t)j++;const k=(t-d[j-1])/((d[j]-d[j-1])||1);o.push(add(c[j-1],mul(sub(c[j],c[j-1]),k)))}c=o}
+    let u=null,prev=null;const first=[];
+    for(let i=0;i<c.length;i++){const t=norm(sub(c[Math.min(c.length-1,i+1)],c[Math.max(0,i-1)]));u=norm(u?sub(u,mul(t,dot(u,t))):cross(t,Math.abs(t[1])<.9?[0,1,0]:[1,0,0]));const w=cross(t,u),rr=rib&&(i%4<2)?r-rib:r,row=[];
+      const tilt=rib?[0,.5,0,-.5][i%4]:0;
+      for(let s=0;s<=seg;s++){const a=s/seg*Math.PI*2,d=add(mul(u,Math.cos(a)),mul(w,Math.sin(a)));row.push(vert(add(c[i],mul(d,rr)),norm(add(d,mul(t,tilt))),m))}
+      if(prev)for(let s=0;s<seg;s++)quad(prev[s],prev[s+1],row[s+1],row[s]);prev=row;
+      if(cap&&(i===0||i===c.length-1)){const sg=i?1:-1,k=vert(c[i],mul(t,sg),m);let q=null;for(let s=0;s<=seg;s++){const a=s/seg*Math.PI*2,e=vert(add(c[i],mul(add(mul(u,Math.cos(a)),mul(w,Math.sin(a))),rr)),mul(t,sg),m);if(q!==null)i?G.i.push(k,q,e):G.i.push(k,e,q);q=e}}}
+    return c;
+  }
+  const along=(p,d,f)=>{d=norm(d);const x=norm(cross(Math.abs(d[1])<.95?[0,1,0]:[1,0,0],d)),z=cross(x,d);at([...x,0,...d,0,...z,0,...p,1],f)}; // local +y runs along d
+  const clamp3=(p,d,r)=>along(p,d,()=>{lathe([[r,-.09],[r+.035,-.09],[r+.035,.09],[r,.09]],X.steel,24);move(r+.08,0,0,()=>{rbox(.17,.2,.26,.03,X.steel);at(mm(T3(0,0,.12),RX(Math.PI/2)),()=>hex(.075,.12,X.zinc))})});
+  function hoseC(pts,r,m,o){tube(pts,r,m,o);const n=pts.length,k=(a,b)=>{const d=norm(sub(b,a));clamp3(add(a,mul(d,.22)),d,r)};k(pts[0],pts[1]);k(pts[n-1],pts[n-2])}
+  // a sheet of metal following a line, for the inner fenders
+  function sheet(line,z0,z1,m,nz=1){for(let i=0;i+1<line.length;i++){const a=line[i],b=line[i+1],n=norm([-(b[1]-a[1]),b[0]-a[0],0]);for(let k=0;k<nz;k++){const s=z0+(z1-z0)*k/nz,e=z0+(z1-z0)*(k+1)/nz;
+    quad(vert([a[0],a[1],s],n,m),vert([a[0],a[1],e],n,m),vert([b[0],b[1],e],n,m),vert([b[0],b[1],s],n,m))}}}
+  // atlas rectangles, in 1024ths
+  const AT={plate:[0,0,512,128],label:[512,0,512,256],lid:[0,256,768,768],dial:[768,256,256,256],lcd:[768,512,256,128],batt:[768,640,256,192],
+    clus:[0,256,768,256],mail:[0,520,384,256],tag:[400,520,128,128],swl:[400,660,256,64]};
+  const uvr=(k,u,v)=>{const r=AT[k];return[(r[0]+u*r[2])/1024,(r[1]+v*r[3])/1024]};
+  const topUV=k=>({k:1,s:1,f:(x,y,z)=>uvr(k,x,z)}),frontUV=k=>({k:2,s:1,f:(x,y)=>uvr(k,x,1-y)});
+
+  // ---- the parts you can replace, built twice: as found, and new out of the box
+  const plug=(m=X.plastic,w=.42)=>{rbox(w,.42,.34,.05,m);move(0,.1,.19,()=>rbox(w*.5,.2,.07,.02,m));for(const s of[-.07,.07])tube([[s,.2,0],[s*1.2,.42,0]],.045,X.rubber,{seg:8,n:2})};
+  const inject=M=>move(-1,3.28,-.3,()=>{cyl(.23,.62,M(X.steel),.03);move(0,.18,0,()=>lathe([[.23,0],[.27,.02],[.27,.08],[.23,.1]],M(X.rubber)));move(0,.6,0,()=>{cyl(.3,.2,M(X.plastic),.04);rbox(.3,.3,.24,.04,M(X.plastic))});move(0,-.12,0,()=>cyl(.1,.14,M(X.brass),.02))});
+  const regul=M=>move(-1.95,3.42,-.62,()=>at(RZ(.35),()=>{cyl(.42,.16,M(X.zinc),.03);move(0,.16,0,()=>lathe([[.5,0],[.5,.06],[.4,.1],[.36,.3],[.2,.4],[0,.41]],M(X.steel)));for(let i=0;i<4;i++)bolt(Math.cos(i*1.57+.7)*.42,.2,Math.sin(i*1.57+.7)*.42,.055,M(X.zinc))}));
+  const coolS=M=>move(-.62,3.02,2.95,()=>{hex(.24,.24,M(X.brass));move(0,.24,0,()=>cyl(.16,.16,M(X.brass)));move(0,.55,0,()=>plug(M(X.plastic),.4))});
+  const purgeV=M=>move(-4.15,3.3,2.9,()=>{cyl(.36,.42,M(X.plastic),.05);move(0,.42,0,()=>cyl(.26,.16,M(X.blue),.04));move(.38,.2,-.1,()=>at(RZ(-1.57),()=>cyl(.12,.3,M(X.plastic))));move(-.32,.32,.2,()=>plug(M(X.plastic),.34))});
+  const oxy=M=>along([2.86,2.42,1.35],[.22,1,.16],()=>{cyl(.17,.2,M(X.steel));move(0,.18,0,()=>hex(.27,.22,M(X.zinc)));move(0,.4,0,()=>{cyl(.17,.5,M(X.steel),.05);move(0,.5,0,()=>cyl(.1,.16,M(X.rubber)))})});
+
+  let M9=I();
+  // ---- shared helpers for the other scenes
+  const Z2=()=>RX(Math.PI/2); // stand a lathe up so that it faces the camera
+  const scl=(x,y,z)=>[x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1];
+  const ball=(r,m,seg=24,uvf)=>{const p=[];for(let i=0;i<=16;i++){const a=-Math.PI/2+i/16*Math.PI;p.push([Math.max(0,Math.cos(a)*r),Math.sin(a)*r])}lathe(p,m,seg,uvf)};
+  const ring=(R0,r,m,seg=48,k=12,arc=Math.PI*2)=>{const p=[];for(let i=0;i<=k;i++){const a=-i/k*Math.PI*2;p.push([R0+Math.cos(a)*r,-Math.sin(a)*r])}lathe(p,m,seg,null,arc)};
+  // a curved bar in the x/y plane: brake shoe, lining, pad
+  function arcBar(r0,r1,a0,a1,z0,z1,m,n=26){let q=null;for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n,c=Math.cos(a),s=Math.sin(a),o=[c,s,0],inn=[-c,-s,0],f=[0,0,1],b=[0,0,-1],P=(r,z)=>[c*r,s*r,z];
+      const v=[vert(P(r1,z0),o,m),vert(P(r1,z1),o,m),vert(P(r1,z1),f,m),vert(P(r0,z1),f,m),vert(P(r0,z1),inn,m),vert(P(r0,z0),inn,m),vert(P(r0,z0),b,m),vert(P(r1,z0),b,m)];
+      if(q)for(let k=0;k<8;k+=2)quad(q[k],v[k],v[k+1],q[k+1]);
+      if(i===0||i===n){const t=[s*(i?-1:1),c*(i?1:-1),0],e=[P(r0,z0),P(r1,z0),P(r1,z1),P(r0,z1)].map(p=>vert(p,t,m));i?quad(...e):quad(e[3],e[2],e[1],e[0])}q=v}}
+  function coil3(a,b,r,turns,w,m){const d=sub(b,a),l=Math.hypot(...d),n=norm(d),u=norm(cross(n,Math.abs(n[1])<.9?[0,1,0]:[1,0,0])),v=cross(n,u),p=[a];const N=turns*8;for(let i=0;i<=N;i++){const t=i/N,g=.14+t*.72,k=i/8*Math.PI*2;p.push(add(add(a,mul(n,l*g)),add(mul(u,Math.cos(k)*r),mul(v,Math.sin(k)*r))))}p.push(b);tube(p,w,m,{seg:6,n:3})}
+  function meter(M,p1,p2,k=1){at(mm(M,scl(k,k,k)),()=>{rbox(1.2,2.1,.5,.14,X.yellow);box3(0,.05,.16,1.0,1.8,.3,.08,X.plastic);box3(0,.56,.32,.82,.44,.03,.01,X.clean,frontUV('lcd'));at(mm(T3(0,-.32,.3),Z2()),()=>{cyl(.33,.1,X.plastic,.03,24);box3(0,.1,.02,.08,.08,.5,.02,X.clean)});for(const s of[-1,1])at(mm(T3(s*.3,-.86,.3),Z2()),()=>cyl(.1,.1,s<0?X.rubber:X.red,.02,14))});
+    const o=xf(M,[-.3*k,-.86*k,.4*k]),q=xf(M,[.3*k,-.86*k,.4*k]);for(const[a,b,m]of[[o,p1,X.rubber],[q,p2,X.red]]){const e=add(b,[0,.62,.1]);tube([a,add(a,[0,-.3,.25]),add(mul(add(a,e),.5),[0,-.35,.4]),e],.045,m,{seg:8});along(b,sub(e,b),()=>{cyl(.025,.3,X.steel,.005,8);move(0,.28,0,()=>cyl(.075,.5,m,.03,12))})}}
+  function vern(M){at(M,()=>{rbox(4.2,.34,.09,.02,X.steel);box3(-2,-.55,0,.24,.9,.1,.02,X.steel);box3(-1.4,-.5,.02,.22,.8,.12,.02,X.steel);box3(-.6,-.02,.06,1.7,.62,.18,.05,X.plastic);box3(-.6,.02,.155,1.15,.36,.02,.005,X.clean,frontUV('lcd'));move(.35,-.34,.06,()=>at(Z2(),()=>cyl(.12,.1,X.steel)))})}
+  function gun(M){at(M,()=>{rbox(.72,.72,1.7,.16,X.yellow);box3(0,.02,-.9,.56,.56,.24,.1,X.plastic);at(mm(T3(0,0,-1.03),RX(-1.57)),()=>lathe([[.2,0],[.16,.06],[.1,-.05],[0,-.05]],X.chrome,20));box3(0,.37,.3,.6,.05,.78,.02,X.clean,topUV('lcd'));at(mm(T3(0,-.85,.6),RX(-.3)),()=>rbox(.5,1.4,.6,.16,X.plastic))})}
+  function dialG(M,k=.86){at(mm(M,scl(k,k,k)),()=>{const uv=p=>uvr('dial',p[0]/1.9+.5,p[2]/1.9+.5);lathe([[0,-.3],[.9,-.3],[1,-.2],[1.02,.06],[.96,.12],[.92,.05]],X.chrome,48);lathe([[.93,.02],[0,.021]],X.clean,48,uv)})}
+  Object.assign(X,{floor:mat([.17,.17,.165],.72,0,.85,0,.35,1.6),wall:mat([.2,.24,.24],.7,0,.6,0,.15,3),rotor:mat([.42,.41,.40],.42,1,.25,.32,.10,18),dust:mat([.085,.07,.06],.85,.1,.6,.35,.35,14),lining:mat([.12,.105,.09],.88,.05,.3,0,.4,24),
+    wheelP:mat([.62,.63,.62],.38,0,.6,.35,.05,8),tire:mat([.025,.025,.026],.78,0,.5,0,.16,14),galv:mat([.45,.46,.46],.45,.9,.7,.25,.06,9),alu2:mat([.42,.43,.43],.42,.85,.6,.05,.05,5),tankS:mat([.13,.13,.13],.5,.6,.7,.55,.12,8),
+    vinyl:mat([.045,.048,.055],.55,0,.32,0,.14,40),vinylL:mat([.11,.115,.12],.6,0,.4,0,.12,40),tub:mat([.7,.71,.7],.45,0,.3,0,.03,8),env:mat([.72,.70,.64],.8,0,.15,0,.02,20),manila:mat([.52,.38,.2],.8,0,.2,0,.03,20),cloth:mat([.045,.075,.14],.92,0,.25,0,.5,9),cloth2:mat([.16,.24,.36],.92,0,.1,0,.25,22),leather:mat([.03,.022,.018],.42,0,.6,0,.25,12)});
+
+  function wheelWell(){ // body side, arch and floor. Shared by the front and rear wheel.
+    box3(0,-6.15,2,60,.3,46,.02,X.floor);
+    const n=26,edge=a=>{const c=Math.cos(a),s=Math.sin(a),k=Math.min(11/Math.max(.001,Math.abs(c)),9/Math.max(.001,s));return[c*k,s*k-1]};
+    let q=null;for(let i=0;i<=n;i++){const a=i/n*Math.PI,p=[Math.cos(a)*5.7,Math.sin(a)*5.7-1,3.1],e=edge(a),v=[vert(p,[0,0,1],X.paint),vert([e[0],e[1],3.1],[0,0,1],X.paint)];if(q)quad(q[0],q[1],v[1],v[0]);q=v}
+    for(const s of[-1,1])box3(s*8.35,-1.9,2.95,5.3,1.8,.3,.08,X.paint);
+    arcBar(5.62,5.8,0,Math.PI,2.9,3.22,X.paint);q=null;for(let i=0;i<=n;i++){const a=i/n*Math.PI,c=Math.cos(a),s=Math.sin(a),v=[vert([c*5.75,s*5.75-1,3.1],[-c,-s,0],X.dark),vert([c*5.75,s*5.75-1,-4.5],[-c,-s,0],X.dark)];if(q)quad(q[0],v[0],v[1],q[1]);q=v}
+    box3(0,1,-4.7,14,16,.3,.05,X.dark);box3(0,5.9,3.14,22,.16,.1,.04,X.rubber);
+  }
+  function tireW(z){move(0,0,z,()=>at(Z2(),()=>{const p=[[2.75,-.95],[3.1,-1.05],[4.2,-1.2],[4.75,-1.0]];for(let i=0;i<5;i++){const y=-.92+i*.4;p.push([4.88,y],[4.88,y+.27],[4.76,y+.29],[4.76,y+.38])}p.push([4.75,1.0],[4.2,1.2],[3.95,1.17],[3.9,1.21],[3.1,1.05],[2.75,.95]);lathe(p,X.tire,72);
+      lathe([[2.72,-1],[2.86,-1],[2.9,.95],[2.98,1.02],[2.94,1.1],[2.72,1.02],[2.62,.6],[2.45,.35],[2.1,.62],[1.55,.82],[1.2,.72],[.82,.72],[.8,1.05],[0,1.08]],X.wheelP,64);
+      for(let i=0;i<8;i++)at(RY(i*.785+.2),()=>box3(2.3,.5,0,.3,.14,.62,.06,X.dark));for(let i=0;i<5;i++)at(RY(i*1.2566),()=>move(1.18,.7,0,()=>{cyl(.24,.1,X.steel,.02,18);hex(.2,.34,X.zinc)}))}))}
+  const hubF=()=>{at(Z2(),()=>{lathe([[0,-1.5],[1,-1.5],[1,-.2],[1.62,-.1],[1.62,.28],[1.1,.36],[.8,.4],[.78,.95],[.6,1.06],[0,1.08]],X.dust,40)});for(let i=0;i<5;i++){const a=i*1.2566+.4;at(mm(T3(Math.cos(a)*1.18,Math.sin(a)*1.18,.25),Z2()),()=>{cyl(.13,.95,X.steel,.05,14);for(let k=0;k<6;k++)move(0,.3+k*.1,0,()=>lathe([[.13,0],[.145,.03],[.13,.06]],X.steel,14))})}};
+
+  function buildRear(){
+    grp('rBase');wheelWell();at(mm(T3(0,0,-4.5),Z2()),()=>cyl(.8,3.6,X.dark,.1,28));for(let i=0;i<4;i++)box3(0,-1.05-i*.2,-2.9,13-i*2.4,.17,1.1,.05,X.rust);for(const s of[-1,1])tube([[s*.95,.5,-3.4],[s*.95,-1.7,-3.4]],.1,X.steel);
+    tube([[3.8,5,-3.2],[2.4,1,-3.1],[1.7,-1.6,-3]],.42,X.dark,{seg:18});box3(-3.6,-4.7,-2.8,2.6,2.6,2.6,.2,X.red);box3(-3.6,-3,-2.8,.8,1.6,.8,.1,X.steel);tube([[2.3,1.6,-1.2],[3.6,2.4,-2],[4.3,3.7,-3.3]],.09,X.steel);
+    grp('rWheel');tireW(1.4);
+    grp('rDrum');at(Z2(),()=>{lathe([[3.35,-.35],[3.52,-.35],[3.52,.02],[3.42,.06],[3.42,.2],[3.52,.24],[3.52,.42],[3.42,.46],[3.42,.62],[3.5,.66],[3.46,.95],[3.2,1.12],[1.7,1.16],[1.62,1.06],[1.3,1.06]],{...X.rust,u:.7,b:.35},72)});hubF();
+    grp('rOpen');move(0,0,-.55,()=>at(Z2(),()=>lathe([[0,-.12],[3.45,-.12],[3.62,0],[3.62,.2],[3.5,.2],[3.45,.05],[3.1,0],[2.6,.06],[2.2,0],[0,0]],X.dust,64)));hubF();
+    for(const s of[-1,1]){const A=Math.PI/2-s*.36,B=-Math.PI/2+s*.3;const a0=s>0?B:Math.PI-(-.0)-A+0;const lo=s>0?-1.25:Math.PI-1.22,hi=s>0?1.22:Math.PI+1.25;arcBar(2.95,3.02,lo,hi,-.12,.75,X.dust,30);arcBar(2.35,2.96,lo+.04,hi-.04,.26,.36,X.dust,30);
+      at(mm(T3(s*2.62,-.05,.36),Z2()),()=>{lathe([[.34,0],[.34,.14],[.27,.2],[.12,.2],[.1,.06],[0,.06]],X.zinc,22);box3(0,.12,0,.34,.07,.09,.02,X.steel)})}
+    // wheel cylinder, star adjuster, strut, springs
+    at(mm(T3(-.85,2.62,.18),RZ(-Math.PI/2)),()=>{cyl(.36,1.7,X.cast,.05,24);for(const y of[-.1,1.62])move(0,y,0,()=>lathe([[.3,0],[.38,.03],[.38,.16],[.24,.2],[0,.2]],X.rubber,22))});for(const s of[-1,1])tube([[s*.95,2.62,.2],[s*1.25,2.62,.26]],.1,X.steel);
+    at(mm(T3(-1,-2.66,.2),RZ(-Math.PI/2)),()=>{cyl(.17,2,X.steel,.03,18);move(0,.7,0,()=>{cyl(.4,.13,X.steel,.02,28);for(let i=0;i<20;i++)at(RY(i*.314),()=>box3(.42,.065,0,.1,.12,.06,.015,X.steel))});move(0,1.1,0,()=>cyl(.24,.6,X.steel,.03,18))});
+    box3(0,1.85,.5,4.2,.3,.08,.03,X.steel);tube([[2.1,2.2,.45],[2.25,.6,.5],[2.05,-1.4,.5]],.11,X.steel,{seg:8});
+    at(mm(T3(0,3.02,.25),Z2()),()=>cyl(.2,.5,X.steel,.05,18));for(const s of[-1,1]){coil3([s*.08,3.05,.62],[s*2.35,1.4,.44],.15,9,.045,s>0?X.red:X.blue);}coil3([-1.75,-1.98,.44],[1.75,-1.98,.44],.14,13,.045,X.zinc);tube([[.05,3.1,.66],[-1.2,1.2,.62],[-1.9,-1.4,.56],[-1.1,-2.3,.5]],.04,X.steel,{seg:6});box3(-1.35,-2.2,.45,.9,.36,.07,.03,X.zinc);
+    // the drum, off and leaning on the stand
+    at(mm(T3(5.2,-3.9,3.9),mm(RY(-.55),RX(1.25))),()=>{lathe([[3.42,-.9],[3.5,-.9],[3.5,.5],[3.2,.62],[1.3,.62],[1.3,.52],[3.1,.5],[3.2,.4],[3.2,-.2],[3.16,-.26],[3.2,-.34],[3.15,-.48],[3.2,-.6],[3.2,-.88],[3.42,-.9]].map(p=>[p[0]*.62,p[1]*.62]),X.rotor,64)});
+    grp('shoe1');for(const s of[-1,1])arcBar(3.02,3.27,s>0?-1.1:Math.PI-1.05,s>0?1.05:Math.PI+1.1,-.1,.73,fresh(X.lining),30);
+    grp('shoe0');for(const s of[-1,1]){arcBar(3.02,3.035,s>0?-1.1:Math.PI-1.05,s>0?1.05:Math.PI+1.1,-.1,.73,X.rotor,30);for(let i=0;i<7;i++){const a=(s>0?-1:Math.PI-1)+i*.33;for(const z of[.1,.52])along([Math.cos(a)*3.02,Math.sin(a)*3.02,z],[Math.cos(a),Math.sin(a),0],()=>cyl(.08,.03,X.brass,.01,10))}}
+    grp('shoeOk');for(const s of[-1,1])arcBar(3.02,3.17,s>0?-1.1:Math.PI-1.05,s>0?1.05:Math.PI+1.1,-.1,.73,X.lining,30);
+    grp('rVern');vern(mm(T3(3.9,1.7,1.3),RZ(.35)));
+    grp('rGun');gun(mm(T3(2.7,2.1,4.6),mm(RY(.5),RX(-.15))));
+  }
+  function buildFront(){
+    grp('fBase');wheelWell();tube([[-5,-2.2,-3.4],[0,-2.5,-1.8],[5,-2.2,-3.4]],.4,X.dark,{seg:16});tube([[-4,2.6,-3.4],[0,2.9,-1.9],[4,2.6,-3.4]],.3,X.dark,{seg:16});coil3([-.3,-2.2,-2.8],[-.3,4.2,-2.8],.85,6,.2,X.rust);tube([[-.3,-2,-2.8],[-.3,4.5,-2.8]],.4,X.dark);
+    tube([[0,-2.6,-1.7],[0,0,-1.5],[0,2.9,-1.8]],.45,X.cast,{seg:18});for(const y of[-2.6,2.9])move(0,y-.2,-1.7,()=>ball(.5,X.rubber));tube([[-1,-1.2,-1.8],[-4.5,-1.4,-3.6]],.18,X.steel);box3(3.9,-4.7,-2.8,2.6,2.6,2.6,.2,X.red);box3(3.9,-3,-2.8,.8,1.6,.8,.1,X.steel);
+    grp('fWheel');tireW(1.4);
+    grp('fOpen');at(Z2(),()=>{lathe([[1.9,-.42],[3.72,-.42],[3.74,-.38],[3.74,-.12],[3.5,-.1],[3.5,.06],[3.74,.08],[3.74,.36],[3.72,.4],[2.12,.4],[2.08,.46],[2.0,.98],[1.9,1.08],[1.3,1.1]],X.rotor,84);lathe([[1.62,.98],[1.1,1.0],[.8,1.05],[.78,1.6],[.7,1.72],[.62,1.75],[0,1.78]],X.zinc,36);for(let i=0;i<26;i++)at(RY(i*.2417),()=>box3(3.55,-.02,0,.3,.18,.1,.02,X.cast))});
+    for(let i=0;i<5;i++){const a=i*1.2566+.4;at(mm(T3(Math.cos(a)*1.42,Math.sin(a)*1.42,.9),Z2()),()=>cyl(.13,.95,X.steel,.05,14))}
+    at(mm(RZ(.5),T3(3.05,0,0)),()=>{box3(.5,0,.95,1.5,2.7,.62,.24,X.cast);box3(1.15,0,.1,.46,2.5,1.9,.18,X.cast);box3(.3,0,-1.05,1.7,2.5,.8,.26,X.cast);for(const s of[-1,1]){at(mm(T3(.95,s*1.5,-1.5),Z2()),()=>{cyl(.16,1.2,X.zinc,.03,16);hex(.2,.2,X.zinc)});box3(.95,s*1.45,-.9,.6,.5,.5,.1,X.cast)}box3(.55,0,1.24,.75,.5,.06,.02,X.dark)});
+    tube([[2.6,2.3,-1.5],[3.3,3.6,-2.2],[1.6,4.4,-3.2]],.15,X.hose);
+    grp('pad1');at(mm(RZ(.5),T3(3.05,0,0)),()=>{for(const s of[1,-1]){box3(-.05,0,s*.62,1.35,2.3,.09,.03,fresh(X.cast));box3(-.08,0,s*.5,1.2,2.2,.18,.03,fresh(X.lining))}});
+    grp('padOk');at(mm(RZ(.5),T3(3.05,0,0)),()=>{for(const s of[1,-1]){box3(-.05,0,s*.6,1.35,2.3,.09,.03,X.cast);box3(-.08,0,s*.49,1.2,2.2,.13,.03,X.lining)}});
+    grp('pad0');at(mm(RZ(.5),T3(3.05,0,0)),()=>{for(const s of[1,-1])box3(-.05,0,s*.47,1.35,2.3,.1,.03,X.rotor)});for(let i=0;i<9;i++)at(Z2(),()=>move(0,.402,0,()=>ring(2.35+i*.15,.012+(i%3)*.007,X.rust,64,6)));
+    grp('fVern');vern(mm(T3(1.6,3.9,1.6),RZ(-.35)));
+    grp('hub1');at(mm(T3(0,0,1),Z2()),()=>lathe([[.8,.05],[.8,.6],[.72,.74],[0,.8]],fresh(X.zinc),36));
+  }
+  function boots(x,z,ry){at(mm(T3(x,0,z),RY(ry)),()=>{for(const s of[-1,1])at(mm(T3(s*.62,0,s*.12),RY(s*.13)),()=>{box3(0,.12,.35,.82,.24,2.1,.11,X.rubber);at(mm(T3(0,.46,.95),scl(.41,.36,.55)),()=>ball(1,X.leather));at(mm(T3(0,.6,.15),scl(.4,.55,.75)),()=>ball(1,X.leather));move(0,.4,-.25,()=>lathe([[.42,0],[.44,.5],[.4,1.0],[.42,1.3]],X.leather,22));for(let i=0;i<4;i++)tube([[-.22,.78+i*.13,.75-i*.13],[0,.86+i*.13,.8-i*.13],[.22,.78+i*.13,.75-i*.13]],.028,X.rubber,{seg:6,n:3});
+      tube([[0,1.05,-.2],[.02,1.7,-.16],[-.02,2.6,-.2],[0,5.5,-.25]],.6,X.cloth,{seg:22,n:8});move(0,1.0,-.2,()=>ring(.58,.07,X.cloth,24,8))})})}
+  function buildUnder(){
+    grp('uBase');box3(0,-.15,0,70,.3,70,.02,X.floor);box3(0,8,-19,60,17,.4,.1,X.wall);box3(-9,1.6,-17.6,4,3.2,2,.2,X.red);
+    box3(0,5.35,-1,14.4,.2,28,.05,X.alu2);for(let i=0;i<11;i++)box3(0,5.12,-11+i*2.2,13.6,.34,.42,.08,X.alu2);for(const s of[-1,1]){box3(s*2.75,4.5,-1,.72,1.0,28,.12,X.dark);box3(s*7.15,4.7,-1,.16,1.6,28,.05,X.paint)}for(const z of[7.4,2.4,-8.6])box3(0,4.35,z,5.2,.7,.7,.12,X.dark);
+    // driveline
+    box3(0,3.7,9.4,1.7,1.5,3.6,.4,X.castAl);along([0,3.7,7.7],[0,-.06,-1],()=>{lathe([[.45,0],[.45,.3],[.62,.36],[.62,.7],[.42,.8],[.42,10.2],[.62,10.4],[.62,10.7],[0,10.75]],X.galv,30)});
+    at(mm(T3(0,2.85,-4),scl(1.25,1.3,1.1)),()=>ball(1,X.dark,30));at(mm(T3(0,2.85,-4.9),RX(-Math.PI/2)),()=>{cyl(1.15,.35,X.rust,.1,30);for(let i=0;i<10;i++)bolt(Math.cos(i*.628)*1.0,.34,Math.sin(i*.628)*1.0,.09)});along([0,2.85,-2.2],[0,0,-1],()=>cyl(.6,1.4,X.dark,.12));at(mm(T3(-6.1,2.85,-4),RZ(-Math.PI/2)),()=>cyl(.46,12.2,X.dark,.05,24));
+    for(const s of[-1,1]){at(mm(T3(s*6.9,2.55,-4),RZ(-Math.PI/2)),()=>{const p=[];for(const[r,y]of[[1.6,-.75],[2.2,-.85],[2.45,-.7]])p.push([r,y]);for(let i=0;i<4;i++)p.push([2.55,-.62+i*.34],[2.55,-.4+i*.34],[2.46,-.38+i*.34],[2.46,-.3+i*.34]);p.push([2.45,.72],[2.2,.85],[1.6,.75]);lathe(p,X.tire,54);lathe([[1.62,-.75],[1.62,.75]],X.wheelP,40);lathe([[1.6,.1],[0,.1]],X.wheelP,40);lathe([[1.6,-.1],[0,-.1]].reverse(),X.wheelP,40)});
+      at(mm(T3(s*5.9,2.85,-4),RZ(-Math.PI/2)),()=>cyl(1.35,.5,X.rust,.08,34));for(let i=0;i<4;i++)box3(s*4.5,2.3-i*.15,-4,.62,.13,9.5-i*2,.04,X.rust);for(const d of[-.4,.4])tube([[s*4.5-.38,3.4,-4+d],[s*4.5-.38,1.6,-4+d],[s*4.5+.38,1.6,-4+d],[s*4.5+.38,3.4,-4+d]],.08,X.steel,{seg:8,n:6});box3(s*4.5,3.6,-8.8,.6,1.8,.5,.1,X.dark);box3(s*4.5,3.6,.8,.6,1.8,.5,.1,X.dark);tube([[s*3.6,2.6,-5],[s*3.3,5,-7]],.3,X.dark,{seg:16})}
+    // exhaust with a muffler
+    tube([[1.6,3.9,11],[1.7,3.7,6],[1.75,3.75,3.4]],.36,X.rust,{seg:18});at(mm(T3(1.75,3.75,-1),scl(1.25,.75,1)),()=>at(Z2(),()=>lathe([[.3,-.1],[.8,0],[.86,.12],[.86,4.1],[.8,4.3],[.3,4.4]],X.rust,34)));tube([[1.75,3.75,-.9],[1.8,4,-2.6],[2,4.3,-4],[2,3.6,-6],[2,3.4,-13]],.33,X.rust,{seg:18});for(const z of[3.2,-1.3])tube([[1.2,3.75,z],[1.2,4.9,z]],.05,X.steel);
+    // brake line and parking cable, with the equaliser
+    tube([[-2.2,4.1,11],[-2.2,3.95,4],[-2.1,3.95,-1],[-1,3.5,-3.6],[0,3.6,-4]],.07,X.brass);tube([[0,3.55,-4],[-3,3.35,-4.1],[-5.5,3.2,-4.3]],.06,X.brass);tube([[0,3.55,-4],[3,3.35,-4.1],[5.5,3.2,-4.3]],.06,X.brass);
+    tube([[.9,3.1,11],[.9,2.9,3.2]],.07,X.steel);at(mm(T3(.9,2.85,3),Z2()),()=>cyl(.09,1.1,X.steel,.02,12));box3(.9,2.85,2.9,1.5,.34,.2,.06,X.zinc);for(const s of[-1,1])tube([[.9+s*.62,2.85,2.8],[.9+s*1.1,2.8,1],[s*3.6,2.4,-2],[s*5.3,2.3,-3.6],[s*5.7,2.5,-3.9]],.1,X.hose,{n:12});
+    // fuel lines
+    tube([[-3.75,4.0,11],[-3.75,3.85,7.3]],.1,X.steel);tube([[-3.75,3.85,5.4],[-3.75,3.85,4.4],[-4,3.85,3.6]],.1,X.steel);
+    grp('uTank');box3(-4.9,3.45,-.0,2.9,2.0,6.2,.45,X.tankS);for(const z of[-2,2]){box3(-4.9,2.42,z,2.95,.05,.36,.02,X.galv);for(const s of[-1,1])box3(-4.9+s*1.47,3.5,z,.05,2,.36,.02,X.galv)}for(let i=0;i<3;i++)box3(-4.9,2.44,-1+i,2.2,.07,.24,.03,X.tankS);
+    rep('filt',()=>{move(-3.75,3.85,5.4,()=>at(Z2(),()=>{lathe([[.12,0],[.12,.18],[.4,.24],[.44,.34],[.44,1.56],[.4,1.66],[.12,1.72],[.12,1.9]],X.steel,28);for(const y of[.02,1.72])move(0,y,0,()=>hex(.2,.18,X.brass))}));at(mm(T3(-3.75,3.85,6.15),Z2()),()=>lathe([[.45,0],[.5,0],[.5,.36],[.45,.36]],X.zinc,28))});
+    rep('pump',()=>move(-4.4,3.85,3.3,()=>{rbox(1.1,.34,.7,.08,X.plastic);box3(0,.0,.4,.4,.24,.3,.05,X.brass);tube([[.3,0,.4],[.65,0,.7],[.65,0,1.6]],.09,X.hose);tube([[-.3,.1,.3],[-.5,.4,.9],[-.4,.9,1.2]],.05,X.rubber)}));
+    rep('cable',()=>{for(const s of[-1,1])along([s*5.3,2.3,-3.55],[s*.6,.2,-.4],()=>cyl(.17,.55,X.steel,.03,16))});
+    grp('uGauge');tube([[-3.75,3.75,5.0],[-3.6,3.0,5.2],[-2.6,2.5,6.2],[-2.3,2.5,6.7]],.1,X.rubber);dialG(mm(T3(-2.1,2.45,7.0),mm(RZ(.1),RX(1.35))),.72);
+    grp('uGun');gun(mm(T3(3.1,1.7,-.2),mm(RY(.35),RX(.1))));
+    grp('boots');boots(4.0,-11.5,.12);
+    grp('boots2');boots(-1.6,-9.6,.0);
+  }
+  function buildCab(){
+    grp('cBase');box3(0,-1,0,18,.3,20,.05,X.vinyl);box3(0,6,-22,60,24,.4,.1,X.wall);box3(0,-3.3,-14,60,.3,24,.05,X.floor);box3(-7,-.8,-19,5,5,2,.2,X.red);box3(6,2,-20,5,8,1.6,.1,X.galv);
+    // shell: pillars, header, right door frame, bulkhead side
+    box3(-6.4,8,-4.1,.7,9,.8,.2,X.paint);box3(5.6,8,-4.1,.7,9,.8,.2,X.paint);box3(0,11.1,-3.7,14,.9,1.6,.3,X.paint);box3(-1,7.6,-4.35,.3,7,.24,.08,X.rubber);box3(0,4.5,-4.6,13,.7,1.2,.2,X.paintD);
+    box3(6.1,2.6,1,.4,6.4,10,.1,X.paint);box3(6.0,10.7,1,.5,.6,10,.1,X.paint);box3(-6.9,2.6,1,.4,6.4,10,.1,X.paint);tube([[5.85,5.9,-3.6],[5.85,5.9,0],[5.85,5.9,6]],.12,X.rubber);for(const[a,b]of[[-4.6,-1.4],[.2,4.6]])tube([[a,5.25,-4.0],[b,6.9,-4.15]],.06,X.rubber);
+    // dash
+    box3(0,3.5,-2.9,12.6,1.9,2.4,.4,X.vinyl);box3(0,2.1,-3.2,12.6,1.6,1.4,.3,X.vinyl);box3(1,4.62,-2.6,5,.7,2.3,.32,X.vinyl);box3(1,4.0,-1.72,4.5,1.5,.5,.2,X.plastic);
+    at(mm(T3(1,4.06,-1.45),RX(-.12)),()=>{rbox(3.9,1.24,.05,.02,X.clean,frontUV('clus'))});
+    // steering wheel and column (right-hand drive: you are sitting behind it)
+    at(mm(T3(1,2.55,.75),RX(1.05)),()=>{ring(1.78,.15,X.vinyl,64,14);for(let i=0;i<3;i++)at(RY([.35,2.79,-1.57][i]),()=>box3(.95,-.1,0,1.6,.12,.34,.05,X.vinyl));lathe([[.0,.14],[.5,.12],[.62,0],[.56,-.2],[.4,-.4],[.4,-2.6]].reverse(),X.vinyl,34)});
+    tube([[1.4,2.55,-.6],[2.3,2.8,-.5],[3.1,3.1,-.35]],.07,X.steel);move(3.15,3.1,-.35,()=>ball(.18,X.plastic));tube([[.6,2.6,-.7],[-.4,2.9,-.65],[-.9,3.0,-.6]],.07,X.plastic);
+    at(mm(T3(2.25,2.35,-.75),mm(RZ(-.2),RX(1.3))),()=>{cyl(.34,.5,X.steel,.04,24);move(0,.5,0,()=>{box3(0,.2,0,.1,.4,.16,.02,X.brass);move(0,.55,0,()=>rbox(.12,.44,.5,.06,X.plastic))})});tube([[2.25,1.9,-.02],[2.32,1.5,.1],[2.3,1.2,.1]],.035,X.steel,{seg:6});box3(2.3,.95,.12,.62,.6,.06,.03,X.clean,frontUV('tag'));
+    // tray with letter mail
+    box3(-4.1,3.6,-.4,4.6,.12,5.4,.04,X.galv);for(const s of[-1,1])box3(-4.1+s*2.3,3.85,-.4,.1,.6,5.4,.04,X.galv);box3(-4.1,3.85,2.3,4.6,.6,.1,.04,X.galv);
+    for(let t=0;t<2;t++)move(-5.15+t*2.15,3.68,-.3,()=>{box3(0,.06,0,1.9,.08,4.5,.03,X.tub);for(const s of[-1,1])box3(s*.92,.62,0,.08,1.15,4.5,.03,X.tub);for(const s of[-1,1])box3(0,.62,s*2.24,1.9,1.15,.08,.03,X.tub);for(let i=0;i<34;i++){if(h1(i+t*50)>.9)continue;const h=.95+h1(i*7+t)*.55;at(mm(T3((h1(i*3)-.5)*.12,.1+h/2,-2.05+i*.123),RX(-.16-h1(i*5)*.1)),()=>rbox(1.66,h,.035+h1(i*9)*.04,.01,h1(i*11+t)>.8?X.manila:X.env))}});
+    at(mm(T3(-3.0,4.75,2.12),RX(-.22)),()=>rbox(1.66,1.1,.05,.01,X.clean,frontUV('mail')));
+    // little fan, mirror
+    move(-2.4,5.3,-2.5,()=>{cyl(.3,.2,X.plastic);tube([[0,.1,0],[0,.6,-.1]],.08,X.steel);at(mm(T3(0,1.25,0),RX(1.45)),()=>{for(let i=0;i<5;i++)move(0,.12+.05*Math.sin(i),0,()=>ring(.2+i*.15,.018,X.steel,30,6));for(let i=0;i<4;i++)at(RY(i*1.57),()=>at(mm(T3(.36,0,0),RX(.45)),()=>rbox(.6,.03,.42,.012,X.plastic)));move(0,-.4,0,()=>cyl(.26,.4,X.plastic));ring(.86,.03,X.steel,36,8)})});
+    at(mm(T3(-1.6,9.4,-2.9),mm(RY(.18),RX(.1))),()=>{rbox(2.7,.85,.2,.1,X.plastic);box3(0,0,.105,2.5,.68,.02,.01,X.chrome);tube([[0,.3,-.1],[.1,1.3,-.3]],.08,X.steel)});
+    // fuse panel and cargo lamp switch
+    box3(4.7,2.45,-1.72,1.9,1.5,.5,.1,X.plastic);for(let i=0;i<12;i++){const x=4.08+(i%4)*.42,y=2.86-Math.floor(i/4)*.4;box3(x,y,-1.42,.3,.24,.2,.04,[X.red,X.blue,X.yellow,X.tub,X.orange][i*7%5])}
+    box3(4.5,3.75,-1.66,1.1,.9,.1,.04,X.galv);box3(4.5,4.05,-1.6,.8,.2,.02,.005,X.clean,frontUV('swl'));tube([[-6,10.6,2],[-6,10.6,-3]],.08,X.loom);
+    rep('sw',()=>{at(mm(T3(4.5,3.62,-1.6),Z2()),()=>{hex(.22,.12,X.zinc);cyl(.1,.2,X.steel,.02,14)});tube([[4.5,3.62,-1.42],[4.5,3.84,-1.05]],.07,X.chrome,{seg:12});move(4.5,3.87,-1.0,()=>ball(.1,X.chrome,14))});
+    rep('ign',()=>at(mm(T3(2.25,2.35,-.75),mm(RZ(-.2),RX(1.3))),()=>{lathe([[.36,-.3],[.42,-.3],[.42,.36],[.36,.4]],X.zinc,26)}));
+    grp('cMeter');meter(mm(T3(2.9,4.75,.3),mm(RY(-.25),RX(-.35))),[4.1,2.86,-1.3],[4.9,2.46,-1.3],.72);
+  }
+
+  // ---- one face
+  function buildFace(){
+    const g2=(x,y,cx,cy,sx,sy)=>Math.exp(-((x-cx)**2/(sx*sx)+(y-cy)**2/(sy*sy))/2),ss=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
+    const EX=.315,EY=.17,almond=(x,y)=>{const u=(Math.abs(x)-EX)/.17,v=(y-EY-.008*Math.sign(1)*0)/(y>EY?.072:.058);return u*u+Math.abs(v)**1.7}; // <1 inside the eye opening
+    const shape=(X0,Y0,Z0)=>{let x=X0*.80,y=Y0*1.18,z=Z0*.92;const f=ss(.05,.5,Z0),ax=Math.abs(x);
+      const jaw=ss(-.15,-1.12,y);x*=1-.20*jaw*jaw-.05*jaw;x*=1-.05*g2(0,y,0,.42,1,.2);z*=1-.10*jaw*(1-f);z+=f*jaw*.05;z-=f*ss(.35,1.1,y)*.05;
+      const bx=Math.abs(x),s=(cx,cy,sx,sy)=>g2(bx,y,cx,cy,sx,sy);let d=0;
+      d-=.150*s(EX,EY,.15,.095);d+=.040*s(.27,.36,.2,.085);d-=.03*s(0,.33,.06,.05);d+=.055*s(.46,-.05,.15,.11);d-=.045*s(.44,-.36,.14,.16);
+      d+=.075*g2(x,y,0,.12,.085,.19);d+=.165*g2(x,y,0,-.09,.085,.14);d+=.13*g2(x,y,0,-.205,.085,.062);d+=.095*s(.108,-.235,.048,.045);d-=.09*s(.058,-.292,.026,.018);
+      d-=.05*g2(x,y,0,-.36,.028,.05);d+=.028*g2(x,y,0,-.45,.24,.16);d+=.055*g2(x,y,0,-.45,.16,.036);d+=.085*g2(x,y,0,-.565,.135,.046);d-=.06*g2(x,y-.012*Math.cos(x*9),0,-.505,.15,.017);d-=.05*g2(x,y,0,-.66,.15,.05);d+=.10*g2(x,y,0,-.86,.2,.13);
+      const fold=bx-(.17+(-.22-y)*.42);d-=.022*Math.exp(-fold*fold/.0032)*ss(-.18,-.26,y)*ss(-.62,-.48,y);d-=.018*Math.exp(-((y-(EY-.135)+.35*(bx-EX)**2)**2)/.0007)*ss(.2,.08,Math.abs(bx-EX));
+      for(const q of[.56,.66,.77])d-=.008*Math.exp(-((y-q-.02*Math.cos(x*7))**2)/.0002)*ss(.5,.3,bx);
+      const a=almond(x,y);d+=.030*Math.exp(-((a-1.5)**2)/.32)*(y>EY?1.35:.8);if(z>0)d-=.17*ss(1.12,.86,a);
+      return[x,y,z+f*d]};
+    const SK=[.50,.285,.20];
+    const look=(x,y,z)=>{const bx=Math.abs(x),fr=ss(.1,.5,z),n=h1(Math.floor((x+3)*900)*7919+Math.floor((y+3)*900));let c=[...SK],r=.52;const to=(q,k)=>{c=c.map((v,i)=>v+(q[i]-v)*k)};
+      to([.52,.17,.13],.42*fr*Math.max(g2(bx,y,.45,-.1,.16,.13),g2(x,y,0,-.17,.1,.1)));to([.20,.11,.13],.62*fr*g2(bx,y,EX,EY-.10,.14,.045));to([.24,.12,.11],.5*fr*g2(bx,y,EX,EY,.17,.1));to([.17,.13,.12],.34*fr*ss(-.32,-.62,y)*(.5+n*.9));
+      const lip=fr*Math.min(1,1.25*Math.max(g2(x,y,0,-.462,.15,.027),g2(x,y,0,-.55,.13,.032)));to([.33,.12,.115],lip*.8);if(lip>.5)r=.4;to([.05,.02,.02],fr*g2(x,y-.012*Math.cos(x*9),0,-.505,.13,.009)*.9);to([.03,.015,.014],fr*g2(bx,y,.058,-.292,.024,.015)*.95);
+      const br=EY+.215-.32*(bx-.27)**2*(bx>.27?2.2:1)-.02,bw=ss(.13,.17,bx)*ss(.52,.42,bx)*Math.exp(-((y-br)**2)/.00085);to([.035,.022,.018],fr*bw*(.55+n*.5));
+      const a=almond(x,y);if(z>0)to([.05,.022,.02],ss(1.42,1.1,a)*(y>EY?.9:.45));return{...mat(c,r,0,.0,0,.035,26)}};
+    grp('face');const NU=250,NV=250,wu=t=>{const s=t*2-1;return Math.PI*(s*.42+.58*s*s*s)},wv=t=>{const s=t*2-1;return Math.PI/2*(s*.72+.28*s*s*s)};
+    const pos=[];for(let i=0;i<=NU;i++){pos.push([]);for(let j=0;j<=NV;j++){const a=wu(i/NU),b=wv(j/NV);pos[i].push(shape(Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b)))}}
+    const id=[];for(let i=0;i<=NU;i++){id.push([]);for(let j=0;j<=NV;j++){const p=pos[i][j],a=pos[Math.min(NU,i+1)][j],b=pos[Math.max(0,i-1)][j],c=pos[i][Math.min(NV,j+1)],d=pos[i][Math.max(0,j-1)];let n=cross(sub(a,b),sub(c,d));n=Math.hypot(...n)<1e-9?norm(p):norm(n);if(dot(n,p)<0&&p[2]<.3)n=mul(n,-1);id[i].push(vert(p,n,look(...p)))}}
+    for(let i=0;i<NU;i++)for(let j=0;j<NV;j++)quad(id[i][j],id[i+1][j],id[i+1][j+1],id[i][j+1]);
+    // eyes: looking at you
+    for(const s of[-1,1])move(s*EX,EY-.004,.585,()=>{const N=44;let q=null;for(let i=0;i<=N;i++){const a=i/N*Math.PI*.6,row=[];for(let k=0;k<=40;k++){const b=k/40*Math.PI*2,d=[Math.sin(a)*Math.cos(b),Math.sin(a)*Math.sin(b),Math.cos(a)],w=h1(k*13+7),ir=a<.38,pu=a<.145;
+        const c=pu?[.003,.003,.003]:a>.36&&ir?[.02,.025,.025]:ir?[.09+w*.05,.13+w*.06,.13+w*.05]:[.50-a*.10,.43-a*.17,.40-a*.17];row.push(vert(mul(d,.165+(ir?.006*Math.cos(a/.38*1.57):0)),d,mat(c,.07,0,0)))}if(q)for(let k=0;k<40;k++)quad(q[k],row[k],row[k+1],q[k+1]);q=row}});
+    // ears, hair, neck, cap, shirt
+    for(const s of[-1,1])at(mm(T3(s*.80,.06,-.08),mm(RY(s*.35),RZ(-s*.12))),()=>{at(scl(.055,.21,.13),()=>ball(1,mat(SK,.55,0,0,0,.03,30)));tube([[0,-.17,.02],[s*.03,-.05,-.12],[s*.045,.1,-.13],[s*.03,.21,-.02],[0,.15,.1]],.033,mat([.48,.24,.18],.55,0,0),{seg:10})});
+    at(mm(T3(0,.10,-.16),scl(.80,1.0,.86)),()=>ball(1,mat([.022,.016,.014],.6,0,.0,0,.8,34),40));
+    tube([[0,-.62,-.12],[0,-1.05,-.12],[0,-1.7,-.22]],.43,mat(SK.map(v=>v*.86),.58,0,0,0,.06,16),{seg:36});
+    at(mm(T3(0,.60,-.05),RX(-.10)),()=>{at(scl(.88,.74,1.0),()=>lathe([[1.0,-.06],[1.01,.16],[1.0,.34],[.93,.62],[.76,.86],[.45,1.0],[0,1.04]],X.cloth,52));at(scl(.885,1,1.005),()=>lathe([[1.0,-.06],[1.015,-.05],[1.015,.12],[1.0,.13]],X.vinyl,52));
+      for(const sd of[1,-1]){const n=26,mv=6;let pq=null;for(let i=0;i<=n;i++){const a=(i/n-.5)*2.1,row=[];for(let k=0;k<=mv;k++){const t=k/mv,r=.99+t*.44*Math.cos(a*.82),yy=-.05-.10*t-.17*Math.sin(a)**2*(.5+t*.5)+sd*.014;row.push(vert([Math.sin(a)*r*.9,yy,Math.cos(a)*r],[0,sd,.15],X.cloth))}if(pq)for(let k=0;k<mv;k++)sd>0?quad(pq[k],pq[k+1],row[k+1],row[k]):quad(row[k],row[k+1],pq[k+1],pq[k]);pq=row}}
+      at(mm(T3(0,.27,.965),RX(-.18)),()=>{rbox(.42,.24,.04,.03,X.clean);box3(0,0,.02,.36,.05,.02,.01,X.blue);box3(0,-.06,.02,.36,.02,.02,.005,X.red)})});
+    at(mm(T3(0,-2.35,-.25),scl(1.9,.95,.95)),()=>ball(1,X.cloth2,40));for(const s of[-1,1])at(mm(T3(s*.30,-1.34,.24),mm(RZ(s*.62),mm(RY(-s*.35),RX(-.5)))),()=>rbox(.62,.055,.40,.025,X.cloth2));tube([[-.5,-1.32,-.1],[0,-1.2,-.55],[.5,-1.32,-.1]],.12,X.cloth2,{seg:14});for(let i=0;i<3;i++)at(mm(T3(0,-1.62-i*.32,.62+i*.05),Z2()),()=>cyl(.04,.03,X.tub,.008,16));
+    // the back of the truck: shelves and trays
+    box3(0,0,-4.4,14,12,.2,.05,X.alu2);for(const y of[-1.6,1.1])box3(0,y,-3.4,12,.12,1.9,.04,X.galv);for(let i=0;i<9;i++){const x=-4.4+(i%5)*2.1,y=i<5?-1.5:1.2;box3(x,y+.45,-3.1,1.8,.85,1.4,.05,X.tub);for(let k=0;k<6;k++)box3(x-.6+k*.24,y+.85,-3.1,.08,.6+h1(i*9+k)*.3,1.2,.01,X.env)}for(const x of[-2.9,2.9])box3(x,0,-2.2,.18,12,.4,.05,X.galv);
+  }
+
+  function build(){
+    grp('base');
+    // body: floor, rails, inner fenders, firewall, cowl, radiator support
+    box3(0,-2.6,0,18,.3,20,.05,X.dark);for(const s of[-1,1])box3(s*3.6,-1.2,0,.9,1.2,15,.12,X.dark);box3(0,-1.3,3.9,8,.7,1.2,.15,X.dark);
+    const F=[[-9,4.7],[-6.5,4.7],[-6.2,4.62],[-6.05,4.35],[-5.95,3.5],[-5.35,3.35],[-5.2,3.15],[-5.15,1.2],[-4.3,-.6],[-4.1,-2.6]];
+    sheet(F.map(p=>[p[0],p[1]]),-8,8.2,X.paintD,6);sheet(F.map(p=>[-p[0],p[1]]).reverse(),-8,8.2,X.paintD,6);
+    for(const s of[-1,1]){for(let i=0;i<6;i++)bolt(s*5.65,3.44,-4.7+i*1.9,.12,X.zinc);for(let i=0;i<5;i++)box3(s*5.14,2.2,-4+i*2,.16,1.4,.5,.07,X.paintD);tube([[s*6.55,4.78,-8],[s*6.55,4.78,0],[s*6.55,4.78,8]],.13,X.rubber,{seg:8})}
+    box3(0,1.6,-6.5,12.4,7.2,.4,.06,X.paintD);
+    for(let i=0;i<5;i++)for(let k=0;k<2;k++)box3(-3.95+i*1.98,1.3+k*2,-6.22,1.96,1.98,.34,.16,X.insul);
+    for(let i=0;i<5;i++)for(let k=0;k<2;k++)move(-3.95+i*1.98,1.3+k*2,-6.05,()=>at(RX(Math.PI/2),()=>cyl(.13,.04,X.steel,.01,14)));
+    box3(0,5.05,-7.5,13.5,.34,2.3,.12,X.paint);for(let i=0;i<13;i++)box3(-3+i*.5,5.24,-8,.2,.06,.7,.03,X.rubber);tube([[-6.2,5.28,-6.42],[0,5.3,-6.42],[6.2,5.28,-6.42]],.13,X.rubber,{seg:10});
+    at(mm(T3(0,5.3,-7.0),RX(.35)),()=>{rbox(3.3,.06,.82,.03,X.alu,topUV('plate'));for(const s of[-1,1])bolt(s*1.52,.02,0,.06,X.steel)});
+    box3(0,3.75,7.2,12.6,.5,1.1,.14,X.paint);box3(0,4.02,6.95,2,.1,.6,.04,X.steel);at(T3(0,4.05,6.95),()=>{tube([[-.5,.05,0],[-.3,.25,0],[.3,.25,0],[.5,.05,0]],.06,X.steel)});for(let i=0;i<7;i++)bolt(-4.8+i*1.6,4,7.35,.11);
+    box3(3.6,4.015,7.05,2.2,.02,1.0,.005,X.clean,topUV('label'));
+    // radiator, shroud, fan
+    box3(-.2,1.2,6.2,8.6,3.6,.5,.05,X.fin);for(let i=0;i<70;i++)box3(-4.3+i*.119,2.95,6.2,.03,.5,.52,.008,X.fin);
+    box3(-.2,3.32,6.2,9,.56,.78,.2,X.plastic);for(let i=0;i<17;i++)box3(-4.4+i*.525,3.32,5.8,.08,.5,.06,.02,X.plastic);move(1.9,3.55,6.2,()=>{cyl(.36,.12,X.steel);move(0,.12,0,()=>lathe([[.42,0],[.44,.04],[.44,.13],[.36,.18],[0,.2]],X.steel,20));move(0,.36,0,()=>rbox(.95,.09,.2,.04,X.steel))});
+    at(mm(T3(.4,1.55,5.55),RX(-Math.PI/2)),()=>{lathe([[2.18,-.25],[2.26,-.25],[2.26,.45],[2.5,.5],[2.5,.42],[2.18,.38],[2.18,-.25]],X.plastic,48)});
+    at(mm(T3(.4,1.55,5.05),RX(Math.PI/2)),()=>{cyl(.62,.3,X.castAl,.06);for(let i=0;i<14;i++)at(RY(i*.449),()=>box3(.42,.32,0,.36,.12,.04,.01,X.castAl));for(let i=0;i<6;i++)at(mm(RY(i*1.047+.25),T3(1.3,.12,0)),()=>at(RX(.5),()=>rbox(1.5,.07,.72,.03,X.plastic)))});
+    // block, head, valve cover
+    box3(.9,.4,0,2.5,2.6,6.6,.2,X.cast);box3(1,2.1,0,2.0,.95,6.7,.14,X.cast);for(let i=0;i<4;i++)bolt(-.1,2.62,-2.7+i*1.75,.15,X.steel);
+    box3(1,2.62,0,1.98,.1,6.6,.04,X.rubber);box3(1,2.73,0,2.0,.12,6.6,.05,X.cover);box3(1,3.13,0,1.62,.85,6.15,.32,X.cover);for(let i=0;i<3;i++)box3(1,3.56,-.6-i*.85,1.15,.07,.32,.034,X.cover);
+    for(const s of[-1,1])for(let i=0;i<4;i++)bolt(1+s*.9,2.79,-2.75+i*1.84,.11,X.zinc);
+    move(1,3.54,2.2,()=>{cyl(.42,.12,X.steel);move(0,.12,0,()=>{lathe([[.46,0],[.48,.05],[.48,.2],[.42,.26],[0,.28]],X.plastic,26);for(let i=0;i<12;i++)at(RY(i*.5236),()=>box3(.48,.12,0,.07,.18,.09,.025,X.plastic));box3(0,.33,0,.62,.14,.16,.05,X.plastic)})});
+    move(.85,3.5,-2.55,()=>{lathe([[.24,0],[.24,.14],[.16,.18],[.16,.38],[0,.4]],X.rubber);tube([[0,.34,0],[-.1,.75,.1],[-.8,.85,.5],[-1.35,.45,1.15],[-1.5,.1,1.5]],.12,X.hose)});
+    // intake manifold
+    box3(-1,2.32,-.3,1.7,.75,1.9,.22,X.castAl);for(const z of[-2.3,-.85,.75,2.1])tube([[-1,2.2,-.3+z*.25],[-.75,2.3,z*.8],[-.2,2.15,z],[.15,2.05,z]],.36,X.castAl,{seg:16,n:7});box3(.02,2.05,-.1,.2,.95,5.6,.07,X.castAl);for(const z of[-3,-1.55,0,1.45,2.8])bolt(-.1,2.35,z,.14,X.zinc,RZ(1.57));
+    // throttle body
+    box3(-1,2.76,-.3,1.95,.16,1.75,.07,X.alu);for(const s of[-1,1])for(const q of[-1,1])bolt(-1+s*.8,2.84,-.3+q*.7,.12);
+    move(-1,2.84,-.3,()=>{lathe([[.6,.05],[.62,.9],[.7,1.0],[.8,1.0],[.84,.95],[.84,.7],[.92,.64],[.92,.3],[.86,.2],[.9,0]],X.castAl,44);
+      at(mm(T3(0,.12,0),RZ(.07)),()=>cyl(.6,.035,X.brass,.008,36));at(mm(T3(-1.05,.14,0),RZ(-1.57)),()=>cyl(.055,2.1,X.steel,.01,12));
+      box3(0,.75,-.45,.34,.34,.72,.09,X.castAl);box3(0,.72,0,.54,.3,.54,.12,X.castAl);box3(0,.78,.5,.16,.14,.5,.04,X.castAl);
+      box3(1.1,.16,0,.3,.55,.5,.07,X.plastic);move(1.1,.16,.36,()=>at(RX(1.57),()=>plug(X.plastic,.32)));
+      box3(-.3,.5,.98,.62,.5,.36,.08,X.castAl);
+      box3(-.98,.55,-.2,.4,.5,.6,.08,X.castAl);for(const z of[-.25,.18]){at(mm(T3(-1,.3,z-.45),RX(-1.57)),()=>{hex(.2,.26,X.brass);move(0,.26,0,()=>hex(.16,.22,X.steel))})}
+      for(const a of[.7,2.4,3.9,5.5])at(RY(a),()=>bolt(.73,.99,0,.05,X.steel))});
+    tube([[.12,3,-.3],[.3,3.15,-.9],[.0,3.4,-2.6],[-.5,3.6,-4.6],[-.7,3.4,-6.2]],.06,X.rubber);box3(.12,3,-.3,.07,.5,.34,.03,X.zinc); // throttle cable
+    // steel fuel lines, rubber joints, the test port
+    for(const[o,r]of[[0,.105],[.42,.085]]){tube([[-2.05+o,3.14,-1.15],[-2.05+o,3.12,-1.7],[-2.12+o*.8,2.85,-2.3],[-2.2+o,2.8,-3.3]],r,X.steel);hoseC([[-2.2+o,2.8,-3.2],[-2.25+o,2.78,-3.9],[-2.35+o,2.5,-4.8]],r+.07,X.hose);tube([[-2.35+o,2.52,-4.7],[-2.4+o,2.1,-5.4],[-2.4+o,1.2,-5.9]],r,X.steel)}
+    move(-2.13,2.84,-2.62,()=>{rbox(.34,.36,.5,.06,X.brass);move(0,.16,0,()=>{hex(.16,.12,X.brass);move(0,.12,0,()=>cyl(.1,.2,X.brass,.02,16))})});box3(-1.96,2.72,-2.95,.95,.1,.24,.04,X.zinc);bolt(-1.55,2.78,-2.95,.1);
+    // thermostat housing, sensor boss, radiator hose
+    move(-.12,2.5,3.35,()=>{box3(0,.1,-.05,1.3,.3,1,.12,X.castAl);lathe([[.6,.2],[.56,.35],[.44,.55],[.42,.8],[0,.95]],X.castAl,26);bolt(.5,.25,-.35,.13);bolt(.42,.25,.32,.13)});box3(-.62,2.8,2.95,.62,.5,.6,.14,X.castAl);
+    tube([[-.12,3.1,3.35],[-.35,3.22,3.85],[-.6,3.24,4.2]],.33,X.castAl,{seg:18});hoseC([[-.5,3.24,4.05],[-1.05,3.3,4.7],[-1.9,3.3,5.15],[-2.75,3.3,5.75]],.41,X.hose,{seg:20});tube([[-2.6,3.3,5.6],[-3,3.3,6]],.33,X.plastic);
+    // distributor and leads
+        for(let i=0;i<4;i++){const a=i*1.57,s=[-2.35+Math.cos(a)*.38,2.95,1.75+Math.sin(a)*.38],z=-2.5+i*1.5;tube([[s[0],s[1]-.25,s[2]],[s[0],s[1]+.22,s[2]],[-1.25+i*.05,3.62+i*.06,1.5+i*.22],[-.05,3.72,1.18+i*.2],[.6,3.78,1.05+i*.17],[1.5,3.74,.9+i*.17],[2.02,3.3,z*.55+.45],[2.12,2.5,z]],.095,X.rubber,{seg:10,n:9});along([2.1,2.75,z],[.05,-1,0],()=>cyl(.17,.55,X.rubber,.05,14))}
+    box3(.95,3.68,1.32,.3,.24,.95,.06,X.plastic);
+    tube([[-2.35,2.7,1.75],[-2.35,3.2,1.8],[-2.9,3.1,1.1],[-3.3,2.5,.6]],.1,X.rubber);
+    // exhaust manifold
+    for(const z of[-2.4,-.8,.8,2.3])tube([[1.95,2.05,z],[2.35,2.1,z],[2.75,1.9,z*.82]],.34,X.rust,{seg:16,n:7});tube([[2.8,1.8,-2.15],[2.85,1.85,-.6],[2.85,1.88,.8],[2.8,1.8,2.05]],.44,X.rust,{seg:20});tube([[2.85,1.7,.35],[3,1.1,.45],[3.05,.1,.2],[2.9,-1.6,-.8]],.42,X.rust,{seg:18});
+    for(const z of[-3,-1.6,0,1.55,2.85])bolt(2.0,2.4,z,.15,X.rust,RZ(-1.2));box3(2.86,2.3,1.35,.6,.3,.6,.12,X.rust);
+    at(mm(T3(2.9,2.38,-1),RZ(-.12)),()=>{rbox(.95,.05,2.4,.024,X.rust);for(let i=0;i<4;i++)box3(0,.05,-.85+i*.56,.7,.07,.14,.03,X.rust);bolt(0,.05,-.25,.12,X.rust)});
+    // alternator, pulleys, belt
+    box3(3.35,2.95,3.9,.3,.4,1,.08,X.cast);bolt(3.35,3.15,4.15,.14);
+    at(mm(T3(.4,1.55,4.4),RX(Math.PI/2)),()=>lathe([[0,0],[.85,0],[.85,.08],[.68,.2],[.68,.3],[.85,.42],[.85,.5],[0,.5]],X.steel,34));
+    for(const s of[0,1]){const pts=s?[[3.35,2.29,4.98],[1.9,2.36,4.8],[.4,2.28,4.66]]:[[3.42,1.51,4.98],[1.9,1.2,4.8],[.55,.85,4.66]];tube(pts,.13,X.rubber,{seg:8})}
+    // battery
+        // washer bottle, overflow tank
+    move(4.25,2.25,-3.1,()=>{rbox(1.6,2.1,2.0,.3,X.tank);move(.2,1.05,.35,()=>{cyl(.36,.18,X.tank);move(0,.18,0,()=>lathe([[.42,0],[.42,.18],[.36,.22],[0,.23]],X.blue,22))});box3(-.35,1.05,-.4,.7,.1,.7,.04,X.tank)});
+    move(4.5,2.3,4.0,()=>{rbox(1.1,1.9,1.5,.24,X.tank);move(0,.95,.2,()=>{cyl(.27,.14,X.tank);move(0,.14,0,()=>lathe([[.32,0],[.32,.14],[.26,.18],[0,.19]],X.plastic,20))});tube([[0,.95,-.4],[-.3,1.45,-.1],[-1.4,1.55,1.2],[-2.3,1.32,2.05]],.08,X.rubber)});
+    // brake booster and master cylinder (right-hand drive)
+    at(mm(T3(-3.75,3.05,-6.0),RX(Math.PI/2)),()=>{lathe([[1.35,0],[1.38,.2],[1.38,.32],[1.2,.55],[.8,.78],[.4,.85],[0,.85]],X.cover,40);move(0,.8,0,()=>{cyl(.36,1.5,X.cast,.06);for(const s of[-1,1])move(s*.55,.02,0,()=>hex(.13,.16,X.zinc))})});
+    move(-3.75,3.5,-4.5,()=>{rbox(.8,.5,1.5,.12,X.amber);box3(0,.3,0,.88,.14,1.58,.05,X.plastic);for(const z of[-.38,.38])move(0,.36,z,()=>cyl(.26,.1,X.plastic,.03,18))});tube([[-3.4,3,-4.4],[-3.05,2.9,-4],[-2.95,2.2,-4.2],[-3.1,1,-5]],.06,X.brass);tube([[-3.4,3,-5],[-3.1,3.05,-4.6],[-2.8,2.4,-4.9],[-2.9,1,-5.4]],.06,X.brass);
+    // vapor canister
+    move(-4.15,1.15,2.9,()=>{lathe([[0,0],[.95,0],[1.02,.08],[1.02,1.75],[1.06,1.78],[1.06,1.9],[.98,1.97],[.6,2.05],[0,2.08]],X.plastic,40);for(let i=0;i<18;i++)at(RY(i*.349),()=>box3(1.02,.9,0,.05,1.5,.07,.02,X.plastic));lathe([[1.07,.95],[1.1,.95],[1.1,1.2],[1.07,1.2]],X.zinc,40);for(const[x,z]of[[.5,.45],[-.55,.5]])move(x,1.95,z,()=>cyl(.13,.4,X.plastic,.03,14))});
+    tube([[-3.65,3.4,3.35],[-3.55,3.8,3.6],[-3.9,3.9,4.6],[-4.7,3.3,5.4]],.13,X.hose);tube([[-4.7,3.4,3.4],[-4.95,3.7,3.3],[-5.05,3.6,2],[-5,2.6,.6]],.13,X.hose);
+    // heater hoses, wiring, vacuum lines, dipstick
+    hoseC([[.35,2.7,-3.35],[.4,3.15,-3.9],[1.1,3.5,-4.9],[1.5,3.4,-6.0]],.27,X.hose,{seg:16});hoseC([[1.4,2.4,-3.45],[1.7,2.8,-4],[2.2,3.1,-4.8],[2.35,3.05,-6.0]],.27,X.hose,{seg:16});
+    tube([[-5.3,3.6,-5.9],[-2.6,4.35,-5.75],[.2,4.4,-5.75],[2.8,4.3,-5.75],[5.2,3.7,-5.2],[5.35,3.6,-1.5]],.2,X.loom,{rib:.03,ribs:.16,seg:12});
+    tube([[-.6,4.36,-5.72],[-.35,4.1,-4.4],[-.35,3.75,-2.9],[-.05,3.5,-1.7],[.25,3.35,-.4],[.05,3.4,1.4],[-.25,3.55,2.4]],.14,X.loom,{rib:.024,ribs:.13,seg:10});
+    tube([[2.6,4.3,-5.7],[3.3,3.6,-4.4],[3.25,3.2,-1.6],[3.42,3.0,.5],[3.4,3.0,2.4]],.13,X.loom,{rib:.024,ribs:.13,seg:10});
+    tube([[-.25,3.5,2.35],[-.45,3.75,2.65],[-.62,3.75,2.92]],.06,X.rubber);tube([[3.42,3.0,1.8],[3.3,3.5,1.7],[3.1,3.55,1.55]],.05,X.rubber);
+    for(const[a,b,c]of[[[-1.75,3.1,.35],[-2.5,3.7,.2],[-3.1,3.3,-1.2]],[[-1.6,3.0,.5],[-2.2,3.4,.95],[-3,2.8,.5]]])tube([a,b,c,add(c,[-.4,-1,-1])],.075,X.hose);
+    tube([[2.25,.6,3.1],[2.35,2.2,3.15],[2.3,3.35,3.2]],.09,X.steel);tube([[2.3,3.3,3.2],[2.3,3.6,3.2],[2.08,3.85,3.2],[2.3,4.12,3.2],[2.52,3.85,3.2],[2.32,3.6,3.2]],.055,X.yellow,{seg:10});
+    for(const p of[[-2.6,4.35,-5.75],[1.6,4.36,-5.75]])along(p,[1,0,0],()=>lathe([[.2,-.07],[.24,-.07],[.24,.07],[.2,.07]],X.plastic,18));
+    // relays on the left fender, ground strap
+    for(let i=0;i<3;i++){box3(-5.55,3.62,-3.4+i*-.62,.5,.5,.5,.06,i===1?X.steel:X.plastic);}
+    // the air cleaner lid, off and set aside
+    at(mm(T3(-3.85,3.72,-1.15),mm(RZ(.12),RX(.2))),()=>{const uv=p=>uvr('lid',p[0]/3.3+.5,p[2]/3.3+.5);lathe([[1.5,-.18],[1.62,-.16],[1.64,-.1],[1.64,0],[1.58,.07],[1.42,.08],[1.36,.03],[.42,.03],[.34,.09],[.2,.1],[0,.1]],X.cover,64,uv);cyl(.07,.24,X.steel,.02,14);move(0,.14,0,()=>{hex(.13,.1,X.zinc)})});
+    // replaceable parts and what plugs into them
+    rep('alt',()=>{at(mm(T3(3.35,1.9,4.05),RX(Math.PI/2)),()=>{lathe([[0,-1],[.55,-1],[.8,-.85],[.92,-.6],[.92,-.12],[.98,-.08],[.98,.08],[.92,.12],[.92,.5],[.76,.72],[.4,.78],[0,.78]],X.castAl,34);for(let i=0;i<20;i++)at(RY(i*.314),()=>{box3(.88,.45,0,.16,.34,.07,.02,X.castAl);box3(.62,.7,0,.36,.12,.06,.02,X.castAl)});for(let i=0;i<4;i++)at(RY(i*1.57+.5),()=>bolt(.98,-.1,0,.08));move(0,.78,0,()=>lathe([[.2,0],[.5,.04],[.5,.1],[.36,.18],[.36,.3],[.5,.38],[.5,.44],[.15,.46],[.15,.6],[0,.6]],X.steel,28))});});
+    rep('bat',()=>{move(4.25,2.2,.2,()=>{rbox(1.72,1.9,2.7,.07,X.plastic);box3(0,1,0,1.78,.16,2.76,.06,X.plastic);box3(-.1,1.085,.15,1.1,.02,1.35,.004,X.clean,topUV('batt'));for(const[z,m]of[[-1.02,X.red],[1.05,null]])move(-.45,1.08,z,()=>{cyl(.17,.26,X.steel,.03,18);box3(0,.18,0,.5,.18,.42,.06,X.brass);bolt(.24,.2,0,.09);if(m)tube([[0,.22,0],[-.55,.42,z*.1],[-1.15,.2,-z*.25],[-1.6,-.7,-z*.6]],.13,m,{seg:12})});box3(0,1.16,1.02,.2,.09,.2,.03,X.plastic);tube([[-.95,1.18,.62],[0,1.22,.62],[.95,1.18,.62]],.05,X.zinc)});});
+    rep('mod',()=>{move(-2.35,1.4,1.75,()=>{cyl(.4,.8,X.castAl);move(0,.8,0,()=>{lathe([[.64,0],[.66,.06],[.62,.4],[.5,.52],[0,.55]],X.cap,30);for(let i=0;i<5;i++){const a=i*1.2566,r=i===4?0:.36,q=i===4?0:a;move(Math.cos(i*1.57)*(i===4?0:.38),.5,Math.sin(i*1.57)*(i===4?0:.38),()=>cyl(.12,.32,X.cap,.03,14))}})});});
+    rep('coil',()=>{box3(-3.35,2.1,.5,.8,.85,.7,.1,X.plastic);});
+    rep('egr',()=>move(-.9,2.72,-1.75,()=>{box3(0,0,0,.8,.3,.7,.08,X.castAl);move(0,.12,0,()=>{cyl(.22,.42,X.castAl);move(0,.4,0,()=>lathe([[.2,0],[.55,.06],[.6,.12],[.6,.2],[.5,.32],[.2,.38],[0,.38]],X.zinc,34))});tube([[.1,.86,0],[.4,.96,.1],[.9,.8,.5]],.06,X.hose)}));
+    rep('iac',()=>at(mm(T3(-1.3,3.34,.82),RX(1.57)),()=>{cyl(.27,.62,X.steel,.03);move(0,.6,0,()=>{lathe([[.28,0],[.28,.12],[.2,.18],[0,.18]],X.zinc,22);move(0,.2,0,()=>rbox(.36,.24,.3,.05,X.plastic))})}));
+    rep('gnd',()=>{tube([[3.75,3.62,1.2],[3.2,3.75,1.5],[2.6,3.3,2.2],[1.9,2.5,2.9]],.15,X.rubber,{seg:14});bolt(1.9,2.5,2.9,.15);move(3.78,3.52,1.22,()=>{cyl(.2,.24,X.brass,.03,18)})});
+    grp('corr');for(let i=0;i<46;i++){const a=h1(i)*6.28,r=.12+h1(i+99)*.26;move(3.8+Math.cos(a)*r,3.48+h1(i*3)*.22,1.25+Math.sin(a)*r,()=>ball(.045+h1(i*7)*.06,mat([.34,.52,.44],.9,0,0,0,.4,30),8))}
+    grp('mBat');meter(mm(T3(2.3,4.7,1.9),mm(RY(.15),RX(-.75))),[3.85,3.75,1.25],[3.85,3.75,-.82],.85);
+    grp('mAlt');meter(mm(T3(1.2,4.4,4.6),mm(RY(.1),RX(-.85))),[2.4,2.3,5.0],[3.3,2.9,3.4],.8);
+    grp('mGnd');meter(mm(T3(2.2,4.8,3.4),mm(RY(.15),RX(-.8))),[1.95,2.75,2.95],[3.8,3.75,1.25],.8);
+    grp('mDis');meter(mm(T3(-3.9,4.3,3.9),mm(RY(-.1),RX(-.85))),[-2.75,2.1,2.0],[-2.1,2.15,2.35],.8);
+    grp('mCoi');meter(mm(T3(-4.6,3.9,1.9),mm(RY(-.1),RX(-.9))),[-3.6,2.55,.75],[-3.15,2.55,.75],.7);
+    grp('dEgr');tube([[-.75,3.6,-1.7],[-.4,4.1,-1.4],[.3,4.3,-1.0]],.06,X.hose);dialG(mm(T3(.75,4.35,-.7),RX(.75)),.72);
+    grp('prop');tube([[.12,3.25,-.1],[.5,3.9,.7],[1.2,4.3,1.4]],.12,X.orange);
+    grp('dip');tube([[2.3,3.6,3.2],[2.5,6,3.6],[1.2,9,3.0],[-1.5,11.5,4.0]],.04,X.steel,{seg:8,n:14});
+    for(const[k,f]of[['inj',inject],['reg',regul],['ect',coolS],['purge',purgeV],['o2',oxy]]){grp(k+'0');f(m=>m);grp(k+'1');f(fresh)}
+    grp('conIn');move(-1,4.12,-.3,()=>{plug(X.plastic,.4);tube([[0,.4,0],[.1,.62,-.2],[.5,.5,-.9],[.35,.0,-1.5]],.07,X.rubber)});
+    grp('conOut');at(mm(T3(.15,3.75,-1.25),mm(RZ(-1.1),RY(.5))),()=>plug(X.plastic,.4));tube([[.45,3.95,-1.35],[.6,4.05,-1.7],[.3,3.6,-2.2]],.07,X.rubber);
+    grp('pv');tube([[-3.5,3.5,2.8],[-3.05,3.7,2.5],[-2.7,3.75,1.6],[-2.3,3.6,.75],[-1.75,3.25,.3]],.13,X.hose,{seg:14});
+    grp('vacOn');tube([[2.0,3.62,-.1],[2.5,3.6,.1],[3.0,3.3,.0],[3.4,3.1,-.6]],.085,X.hose);
+    grp('vacOff');tube([[2.2,3.95,.75],[2.75,3.75,.35],[3.1,3.4,.0],[3.4,3.1,-.6]],.085,X.hose);move(2,3.5,-.1,()=>cyl(.06,.25,X.brass,.02,12));
+    // test tools
+    grp('gauge');tube([[-2.13,3.1,-2.62],[-2.13,3.5,-2.62],[-2.2,3.9,-2.75]],.12,X.rubber);move(-2.13,3.12,-2.62,()=>hex(.18,.2,X.brass));
+    at(mm(T3(-2.2,4.2,-3.0),mm(RX(.62),[.86,0,0,0,0,.86,0,0,0,0,.86,0,0,0,0,1])),()=>{const uv=p=>uvr('dial',p[0]/1.9+.5,p[2]/1.9+.5);lathe([[0,-.3],[.9,-.3],[1,-.2],[1.02,.06],[.96,.12],[.92,.05]],X.chrome,48);lathe([[.93,.02],[0,.021]],X.clean,48,uv)});
+    grp('gun');at(mm(T3(1.0,4.2,3.55),mm(mm(RY(-.45),RX(.42)),[.74,0,0,0,0,.74,0,0,0,0,.74,0,0,0,0,1])),()=>{rbox(.72,.72,1.7,.16,X.yellow);box3(0,.02,-.9,.56,.56,.24,.1,X.plastic);at(mm(T3(0,0,-1.03),RX(-1.57)),()=>lathe([[.2,0],[.16,.06],[.1,-.05],[0,-.05]],X.chrome,20));box3(0,.37,.3,.6,.05,.78,.02,X.clean,topUV('lcd'));at(mm(T3(0,-.85,.6),RX(-.3)),()=>rbox(.5,1.4,.6,.16,X.plastic));box3(0,-.5,.1,.2,.4,.2,.06,X.red)});
+    grp('clamp');at(mm(T3(-2.72,3.78,1.62),RY(.5)),()=>{for(const s of[-1,1]){box3(s*.32,.17*s,0,1.0,.09,.3,.04,X.orange);tube([[s*.7,.17*s,0],[s*1.2,.3*s+.1,.05],[s*1.9,.42*s+.2,.1]],.12,X.orange,{seg:12})}cyl(.09,.5,X.steel,.02,14)});
+  }
+
+  // ---- text, dials and handwriting, painted on a hidden 2D canvas
+  let at2=null;
+  function atlas(st){
+    if(!at2){at2=document.createElement('canvas');at2.width=at2.height=1024}
+    const c=at2.getContext('2d'),R2=(k,f)=>{const r=AT[k];c.save();c.beginPath();c.rect(...r);c.clip();c.translate(r[0],r[1]);f(r[2],r[3]);c.restore()};
+    c.clearRect(0,0,1024,1024);c.textBaseline='middle';c.textAlign='center';
+    const speck=(w,h,n,col)=>{c.fillStyle=col;for(let i=0;i<n;i++)c.fillRect(h1(i*3+1)*w,h1(i*5+2)*h,1+h1(i)*3,1+h1(i+9)*2)};
+    R2('plate',(w,h)=>{c.fillStyle='#b9bbb8';c.fillRect(0,0,w,h);c.strokeStyle='#44464a';c.lineWidth=5;c.strokeRect(14,14,w-28,h-28);c.fillStyle='#17181b';c.font='bold 74px "Courier New",monospace';c.fillText(st.no,w/2,h/2+5);speck(w,h,160,'rgba(60,50,40,.35)')});
+    R2('label',(w,h)=>{c.fillStyle='#d9d4c0';c.fillRect(0,0,w,h);c.fillStyle='#1c1c1c';c.font='bold 30px Arial,sans-serif';c.fillText('VEHICLE EMISSION CONTROL',w/2,30);c.font='20px Arial,sans-serif';c.textAlign='left';['2.5 LITER   4 CYL   TBI','SPARK TIMING: ELECTRONIC','IDLE: 750 RPM   AIR/FUEL 14.7:1','FUEL PRESSURE: 9 - 13 PSI','CAUTION: DO NOT ADJUST'].forEach((t,i)=>c.fillText(t,28,72+i*32));c.strokeStyle='#1c1c1c';c.lineWidth=3;c.strokeRect(8,8,w-16,h-16);speck(w,h,260,'rgba(70,50,25,.4)')});
+    R2('batt',(w,h)=>{c.fillStyle='#14306b';c.fillRect(0,0,w,h);c.fillStyle='#e8e6dc';c.font='bold 60px Arial,sans-serif';c.fillText('12V',w/2,54);c.font='bold 22px Arial,sans-serif';c.fillText('LOWEST BID',w/2,104);c.fillStyle='#c33';c.fillRect(0,128,w,64);c.fillStyle='#fff';c.font='bold 19px Arial,sans-serif';c.fillText('DANGER: CORROSIVE',w/2,160);speck(w,h,220,'rgba(40,30,20,.5)')});
+    R2('dial',(w,h)=>{c.fillStyle='#ece9dc';c.fillRect(0,0,w,h);c.translate(w/2,h/2);c.strokeStyle='#161616';c.fillStyle='#161616';const an=v=>-3.93+Math.min(30,v)/30*4.71;c.strokeStyle='#3c9a53';c.lineWidth=12;c.beginPath();c.arc(0,0,84,an(9),an(13));c.stroke();c.strokeStyle='#161616';
+      for(let i=0;i<=30;i++){const a=an(i),b=i%5?98:88;c.lineWidth=i%5?2:4;c.beginPath();c.moveTo(Math.cos(a)*b,Math.sin(a)*b);c.lineTo(Math.cos(a)*108,Math.sin(a)*108);c.stroke();if(i%5===0){c.font='bold 23px Arial,sans-serif';c.fillText(i,Math.cos(a)*64,Math.sin(a)*64)}}
+      c.font='bold 20px Arial,sans-serif';c.fillText('PSI',0,42);const a=an(st.psi);c.strokeStyle='#c21f1a';c.lineWidth=6;c.beginPath();c.moveTo(-Math.cos(a)*20,-Math.sin(a)*20);c.lineTo(Math.cos(a)*92,Math.sin(a)*92);c.stroke();c.beginPath();c.arc(0,0,10,0,7);c.fill()});
+    R2('lcd',(w,h)=>{c.fillStyle='#8fa27c';c.fillRect(0,0,w,h);c.fillStyle='#10160c';c.font='bold 82px "Courier New",monospace';c.fillText(st.lcd,w/2,h/2+6)});
+    if(st.cab){
+      R2('clus',(w,h)=>{c.fillStyle='#07080a';c.fillRect(0,0,w,h);const dial=(x,y,r,n,step,lab,v)=>{c.strokeStyle=c.fillStyle='#cfe0c8';for(let i=0;i<=n;i++){const a=-3.93+i/n*4.71;c.lineWidth=i%step?2:4;c.beginPath();c.moveTo(x+Math.cos(a)*r*.86,y+Math.sin(a)*r*.86);c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);c.stroke();if(i%step===0&&lab){c.font='bold '+Math.round(r*.19)+'px Arial,sans-serif';c.fillText(lab(i),x+Math.cos(a)*r*.66,y+Math.sin(a)*r*.66)}}const a=-3.93+v*4.71;c.strokeStyle='#e2502c';c.lineWidth=5;c.beginPath();c.moveTo(x,y);c.lineTo(x+Math.cos(a)*r*.8,y+Math.sin(a)*r*.8);c.stroke();c.fillStyle='#1a1c1e';c.beginPath();c.arc(x,y,r*.1,0,7);c.fill()};
+        dial(384,124,108,16,2,i=>i*5,0);c.fillStyle='#cfe0c8';c.font='bold 15px Arial,sans-serif';c.fillText('MPH',384,98);c.fillStyle='#000';c.fillRect(326,160,116,30);c.fillStyle='#e9ecdf';c.font='bold 27px "Courier New",monospace';c.fillText(st.odo,384,176);
+        dial(134,120,76,4,1,i=>['E','','','','F'][i],st.fuel);dial(634,120,76,4,1,i=>['8','','13','','18'][i],st.volt);c.fillStyle='#cfe0c8';c.font='bold 15px Arial,sans-serif';c.fillText('FUEL',134,160);c.fillText('VOLTS',634,160);
+        c.font='bold 15px Arial,sans-serif';c.fillStyle=st.cel?'#ffb52e':'#3a2a10';c.fillText('SERVICE ENGINE SOON',384,240);c.fillStyle=st.brk?'#ff3a28':'#38100c';c.fillText('BRAKE',134,240);c.fillStyle=st.volt<.45?'#ff3a28':'#38100c';c.fillText('GEN',634,240)});
+      R2('mail',(w,h)=>{c.fillStyle='#d8d2c0';c.fillRect(0,0,w,h);c.fillStyle='#2a2836';c.textAlign='left';c.font='17px "Courier New",monospace';['VEHICLE MAINTENANCE','ROUTE 9'].forEach((t,i)=>c.fillText(t,16,24+i*20));c.font='bold 25px "Courier New",monospace';['UNIT 9','NIGHT SHIFT','STILL THERE'].forEach((t,i)=>c.fillText(t,120,112+i*30));c.save();c.translate(250,62);c.rotate(-.12);c.strokeStyle=c.fillStyle='#a5252a';c.lineWidth=3;c.strokeRect(-104,-22,208,44);c.font='bold 21px Arial,sans-serif';c.textAlign='center';c.fillText('RETURN TO SENDER',0,1);c.restore();speck(w,h,90,'rgba(60,50,40,.3)')});
+      R2('tag',(w,h)=>{c.fillStyle='#b9a24a';c.fillRect(0,0,w,h);c.fillStyle='#1c1a12';c.font='bold 90px Arial,sans-serif';c.fillText('9',w/2,h/2+8)});
+      R2('swl',(w,h)=>{c.fillStyle='#15171a';c.fillRect(0,0,w,h);c.fillStyle='#e5e5dc';c.font='bold 34px Arial,sans-serif';c.fillText('CARGO LAMP',w/2,h/2+3)});
+    }else R2('lid',(w,h)=>{const pen=(t,x,y,s,col,rot=0)=>{c.save();c.translate(x,y);c.rotate(rot);c.fillStyle=col;c.font='bold '+s+'px "Marker Felt","Segoe Print","Bradley Hand","Comic Sans MS","Comic Neue",cursive';c.fillText(t,0,0);c.restore()};
+      const L6=[[300,150,46],[312,202,46],[404,272,42],[470,320,42],[384,478,37],[384,524,33]];(st.lid||[]).forEach((t,i)=>{if(t)pen(t,...L6[i],i<2?'#dfe2e4':i<4?'#d9b93a':'#a9b4c4',i<2?-.05:i<4?.03:-.02)});
+      if(st.red){pen('TOMORROW',384,582,42,'#cf2a22',.02);pen(st.redT||'',384,628,40,'#cf2a22',.02);c.strokeStyle='#cf2a22';c.lineWidth=5;c.lineJoin='round';c.beginPath();for(let i=0;i<SIGN.length;i+=2)c.lineTo(330+SIGN[i]*1.8,684+SIGN[i+1]*1.7);c.stroke()}});
+  }
+
+  // ---- shaders
+  const HEAD='#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DShadow;\n';
+  const NOISE=`float hs(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+    float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hs(i),hs(i+vec3(1,0,0)),f.x),mix(hs(i+vec3(0,1,0)),hs(i+vec3(1,1,0)),f.x),f.y),mix(mix(hs(i+vec3(0,0,1)),hs(i+vec3(1,0,1)),f.x),mix(hs(i+vec3(0,1,1)),hs(i+vec3(1,1,1)),f.x),f.y),f.z);}
+    float fb(vec3 p){return ns(p)*.5+ns(p*2.03+7.)*.27+ns(p*4.1+3.)*.15+ns(p*8.3+1.)*.08;}`;
+  const ENV=`uniform vec3 ek;vec3 env(vec3 d,float r){vec3 c=mix(vec3(.012,.013,.017),vec3(.085,.1,.115),smoothstep(-.35,1.,d.y))*ek.z;
+    if(d.y>.02){vec2 p=d.xz/d.y;float w=.035+r*.75,k=.9/(1.+r*26.);for(int i=0;i<2;i++){float z=i==0?.34:-.75;c+=ek.x*vec3(.86,1.,.95)*17.*k*smoothstep(w,0.,abs(p.y-z)-.05)*smoothstep(.12+r,0.,abs(p.x)-1.5);}}
+    float s=max(dot(d,normalize(vec3(.78,.62,.42))),0.);float e=mix(420.,5.,sqrt(r));return c+ek.y*vec3(1.,.56,.24)*pow(s,e)*mix(26.,.42,pow(r,.45));}`;
+  const BRDF=`vec3 brdf(vec3 N,vec3 V,vec3 L,vec3 al,float ro,float me){vec3 Hh=normalize(V+L);float nl=max(dot(N,L),0.),nv=max(dot(N,V),.03),nh=max(dot(N,Hh),0.),vh=max(dot(V,Hh),0.),a=max(ro*ro,.02),a2=a*a,d=nh*nh*(a2-1.)+1.;
+    vec3 f0=mix(vec3(.04),al,me),F=f0+(1.-f0)*pow(1.-vh,5.);float D=a2/(3.1416*d*d),k=a*.5,G=1./((nl*(1.-k)+k)*(nv*(1.-k)+k)*4.);return (al*(1.-me)*(1.-F)/3.1416+F*D*G)*nl;}`;
+  const FS_TRI='const vec2 q[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));out vec2 uv;void main(){uv=q[gl_VertexID]*.5+.5;gl_Position=vec4(q[gl_VertexID],0,1);}';
+  const SRC={
+    geo:[`layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec3 c;layout(location=3)in vec4 m;layout(location=4)in vec4 b;uniform mat4 vp;out vec3 P,N,C;out vec4 M,B;void main(){P=p;N=n;C=c;M=m;B=b;gl_Position=vp*vec4(p,1);}`,
+      `in vec3 P,N,C;in vec4 M,B;uniform sampler2D at;uniform vec3 eye;uniform float oy;layout(location=0)out vec4 o0;layout(location=1)out vec4 o1;${NOISE}
+      void main(){vec3 n=normalize(N);if(dot(n,eye-P)<0.)n=-n;vec3 al=C;float ro=M.x,me=M.y,gr=M.z,ru=M.w,bp=B.x,fq=B.y;
+        float n1=fb(P*.9+3.),n2=fb(P*3.1),n3=fb(P*fq);
+        if(B.z>=0.){vec4 t=texture(at,B.zw);al=mix(al,pow(t.rgb/max(t.a,.01),vec3(2.2)),t.a);me*=1.-t.a*.7;}
+        float rm=smoothstep(.80-ru*.62,.92-ru*.55,n2*.65+n3*.35+ru*.12);
+        vec3 rc=mix(vec3(.06,.024,.012),vec3(.21,.085,.034),smoothstep(.3,.7,n3));rc=mix(rc,vec3(.15,.12,.10),smoothstep(.5,.72,n1)*.6);
+        al=mix(al,rc,rm);me*=1.-rm*.9;ro=mix(ro,.88,rm);
+        float hi=length(fwidth(P))*fq;float bb=(bp*.6+rm*.5)*(1.-smoothstep(.35,1.1,hi));
+        if(bb>.01){float e=.4/fq;vec3 q=P;float a0=n3;vec3 g=vec3(fb((q+vec3(e,0,0))*fq)-a0,fb((q+vec3(0,e,0))*fq)-a0,fb((q+vec3(0,0,e))*fq)-a0)/.4;g-=n*dot(g,n);n=normalize(n-g*bb);}
+        float low=smoothstep(oy,oy-3.9,P.y),oil=gr*smoothstep(.40,.86,n2*.45+n1*.55+low*.42);al=mix(al,vec3(.017,.013,.010),oil*.86);ro=mix(ro,.36+n3*.25,oil*.7);me*=1.-oil*.75;
+        float du=gr*smoothstep(.25,.95,n.y)*smoothstep(.3,.66,n1*.6+n3*.4)*(1.-oil*.6);al=mix(al,vec3(.21,.18,.14),du*.55);ro=mix(ro,.92,du*.7);me*=1.-du*.6;
+        ro=clamp(ro+(n3-.45)*.22*step(.001,gr),.09,1.);al*=.86+n2*.28;
+        o0=vec4(sqrt(clamp(al,0.,1.)),ro);o1=vec4(n,me);}`],
+    depth:[`layout(location=0)in vec3 p;uniform mat4 vp;void main(){gl_Position=vp*vec4(p,1);}`,`void main(){}`],
+    light:[FS_TRI,`in vec2 uv;uniform sampler2D g0,g1,gz;uniform sampler2DShadow sh;uniform mat4 iv,lv;uniform vec3 eye,ld,lc;uniform float dome;out vec4 o;${ENV}${BRDF}
+      void main(){float z=texture(gz,uv).r;if(z>=1.){o=vec4(0);return;}vec4 a=texture(g0,uv),b=texture(g1,uv),w=iv*vec4(vec3(uv,z)*2.-1.,1);vec3 P=w.xyz/w.w,N=normalize(b.xyz),V=normalize(eye-P),al=a.rgb*a.rgb;float ro=a.a,me=b.a;
+        vec4 s=lv*vec4(P+N*.045+ld*.02,1);float vis=texture(sh,vec3(s.xy*.5+.5,s.z*.5+.5-.0008));vec3 c=vec3(0);
+        if(dome>.5){c=al*(1.-me)*lc*max(dot(N,ld),0.)/max(ld.y,.18)*vis;vec3 R=reflect(-V,N);float nv=max(dot(N,V),0.);vec3 f0=mix(vec3(.04),al,me);vec4 rr=ro*vec4(-1,-.0275,-.572,.022)+vec4(1,.0425,1.04,-.04);float a4=min(rr.x*rr.x,exp2(-9.28*nv))*rr.x+rr.y;vec2 AB=vec2(-1.04,1.04)*a4+rr.zw;c+=env(R,ro)*(f0*AB.x+AB.y)*(vis*.86+.14);c+=al*vec3(.016,.015,.014);}
+        else c=brdf(N,V,ld,al,max(ro,.3),me)*lc*vis;
+        o=vec4(min(c,vec3(30)),1);}`],
+    out:[FS_TRI,`in vec2 uv;uniform sampler2D ac,g0,g1,gz;uniform sampler2DShadow sh;uniform mat4 iv,lv;uniform vec3 eye,fp;uniform float cnt,fade,t,flick,on;uniform vec4 dr[4];uniform vec2 px;uniform vec3 dot3;out vec4 o;${ENV}${BRDF}
+      vec3 aces(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+      void main(){vec3 c=texture(ac,uv).rgb/cnt;vec3 bl=(textureLod(ac,uv,4.).rgb+textureLod(ac,uv,5.5).rgb)/cnt*.5;c=mix(c,bl,.07)*flick;
+        float z=texture(gz,uv).r;if(z<1.&&on>0.){vec4 a=texture(g0,uv),b=texture(g1,uv),w=iv*vec4(vec3(uv,z)*2.-1.,1);vec3 P=w.xyz/w.w,N=normalize(b.xyz),V=normalize(eye-P),L=fp-P;float d=length(L);L/=d;vec4 s=lv*vec4(P+N*.05,1);vec3 q=s.xyz/s.w;float r=length(q.xy),cone=smoothstep(.82,.12,r)*.75+smoothstep(.3,.0,r)*.5+smoothstep(.06,.0,abs(r-.42))*.07;
+          float v=0.;for(int i=0;i<4;i++)v+=texture(sh,vec3(q.xy*.5+.5+(vec2(i&1,i>>1)-.5)*.0016,q.z*.5+.5-.0007));if(s.w>0.&&r<1.)c+=brdf(N,V,L,a.rgb*a.rgb,max(a.a,.16),b.a)*vec3(1.,.95,.86)*cone*v*.25*on*300./(d*d);}
+        for(int i=0;i<4;i++)if(dr[i].z>0.){vec2 e=(uv-dr[i].xy)*px/dr[i].z;e.y*=e.y>0.?.62:1.;float r=dot(e,e);if(r<1.){vec3 n=vec3(e,sqrt(1.-r));vec3 R=reflect(vec3(0,0,-1),n);R=vec3(R.x,R.z*.8+R.y*.6,-R.y*.8+R.z*.6);float ed=smoothstep(1.,.75,r);c=mix(c,c*vec3(1.1,.75,.3)+vec3(.20,.09,.012)*(1.-n.z*.4)+env(R,.04)*.18,ed);}}
+        if(dot3.z>0.){vec2 e=(uv-dot3.xy)*px;c+=vec3(1.,.04,.02)*(3.*smoothstep(dot3.z,0.,length(e))+.5*exp(-dot(e,e)/(dot3.z*dot3.z*14.)));}
+        c=pow(aces(c*1.32),vec3(1./2.2));vec2 k=uv-.5;c*=1.-dot(k,k)*.62;c+=(fract(sin(dot(gl_FragCoord.xy+t*37.,vec2(12.99,78.23)))*43758.5)-.5)*.026;o=vec4(c*fade,1);}`]
+  };
+  let pr={},buf={},tex={},fb={},wW=0,wH=0,job=null;const cache=new Map(),SH=1024,JIT=8,PER=14,TOTAL=JIT*PER;
+  function prog(k){const p=gl.createProgram();for(const[i,t]of[[0,gl.VERTEX_SHADER],[1,gl.FRAGMENT_SHADER]]){const s=gl.createShader(t);gl.shaderSource(s,HEAD+SRC[k][i]);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(k+' '+gl.getShaderInfoLog(s));gl.attachShader(p,s)}
+    gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(k+' '+gl.getProgramInfoLog(p));const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i).name;u[a.replace('[0]','')]=gl.getUniformLocation(p,a)}return{p,u}}
+  function mkTex(w,h,ifmt,fmt,type,filt,mips){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,mips?7:1,ifmt,w,h);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mips?gl.LINEAR_MIPMAP_LINEAR:filt);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filt);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t}
+  function mkFb(cols,depth){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);cols.forEach((t,i)=>gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,t,0));if(depth)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0);
+    gl.drawBuffers(cols.length?cols.map((_,i)=>gl.COLOR_ATTACHMENT0+i):[gl.NONE]);if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('framebuffer');return f}
+  function drop(e){gl.deleteTexture(e.t);gl.deleteFramebuffer(e.f)}
+  function size(){
+    const r=cv.getBoundingClientRect(),w=Math.max(320,Math.min(900,Math.round(r.width*Math.min(3,devicePixelRatio||1)))),h=Math.round(w*1.25);
+    if(w===wW)return;wW=w;wH=h;cg.width=w;cg.height=h;for(const e of cache.values())drop(e);cache.clear();job=null;
+    for(const k of['g0','g1','gz'])if(tex[k])gl.deleteTexture(tex[k]);if(fb.g)gl.deleteFramebuffer(fb.g);
+    tex.g0=mkTex(w,h,gl.RGBA8,0,0,gl.NEAREST);tex.g1=mkTex(w,h,gl.RGBA16F,0,0,gl.NEAREST);tex.gz=mkTex(w,h,gl.DEPTH_COMPONENT24,0,0,gl.NEAREST);fb.g=mkFb([tex.g0,tex.g1],tex.gz);
+  }
+  const upped={};
+  function ensure(sc){ // build a scene and send it to the graphics chip
+    if(!SCN[sc].names){const a=new Set(Object.keys(groups));SCN[sc].build();SCN[sc].names=Object.keys(groups).filter(k=>!a.has(k))}
+    if(upped[sc])return;upped[sc]=true;
+    for(const k of SCN[sc].names){const g=groups[k],a=gl.createVertexArray();gl.bindVertexArray(a);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,g.V||(g.V=new Float32Array(g.v)),gl.STATIC_DRAW);g.v=null;
+      [[0,3,0],[1,3,3],[2,3,6],[3,4,9],[4,4,13]].forEach(([l,n,o])=>{gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,n,gl.FLOAT,false,68,o*4)});gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,g.N||(g.N=new Uint32Array(g.i)),gl.STATIC_DRAW);g.i=null;buf[k]={a,n:g.N.length}}
+    gl.bindVertexArray(null);
+  }
+  function init(){
+    try{
+      gl=cg.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});if(!gl)return;
+      if(!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float'))return;
+      for(const k in SRC)pr[k]=prog(k);
+      buf.none=gl.createVertexArray();tex.at=gl.createTexture();
+      for(const k of['sh','fl']){tex[k]=mkTex(SH,SH,gl.DEPTH_COMPONENT24,0,0,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);fb[k]=mkFb([],tex[k])}
+      wW=0;size();ok=true;
+    }catch(e){ok=false;console.warn('Engine bay: using the drawn version. '+e.message)}
+  }
+  cg.addEventListener('webglcontextlost',e=>{e.preventDefault();ok=false;cg.style.visibility='hidden'});
+  cg.addEventListener('webglcontextrestored',()=>{pr={};buf={};tex={};fb={};for(const k in upped)delete upped[k];cache.clear();job=null;atKey='';init()});
+
+  // ---- cameras. sy lifts the subject above the menu rows. s is the scene it belongs to.
+  const CAM={
+    engine:{e:[0,16.4,9.4],t:[0,2.3,-.15],f:.735,sy:.1},throttle:{e:[-1.5,9.6,3.7],t:[-1,3.35,-.35],f:.62,sy:.36},fuel:{e:[-1.5,8.9,2.2],t:[-2.0,3.3,-2.7],f:.68,sy:.22},coolant:{e:[-1.5,7.4,7.2],t:[-.05,3.1,3.05],f:.68,sy:.32},
+    canister:{e:[-2.8,8.6,7.2],t:[-3.7,2.95,2.5],f:.74,sy:.32},exhaust:{e:[4.1,8.4,5.6],t:[2.7,2.3,.55],f:.72,sy:.34},lid:{e:[-3.45,10.6,1.4],t:[-3.85,3.72,-1.12],f:.52,sy:.06},
+    battery:{e:[2.6,9.8,5.2],t:[3.5,3.4,.5],f:.7,sy:.3},alternator:{e:[1.6,8.4,9.4],t:[2.5,2.6,4.2],f:.7,sy:.3},ground:{e:[1.7,9.2,7.2],t:[2.8,3.2,2.1],f:.7,sy:.3},iac:{e:[-1.9,8.2,6.0],t:[-1.1,3.3,.6],f:.6,sy:.36},egr:{e:[.7,9.6,-.9],t:[-.7,3.2,-1.75],f:.62,sy:.34},
+    dist:{e:[-2.7,8.4,7.4],t:[-2.8,2.7,2.2],f:.66,sy:.32},coil:{e:[-3.5,7.6,5.6],t:[-3.5,2.5,.9],f:.62,sy:.34},
+    front:{s:'front',e:[-3.6,2.2,15.5],t:[.2,.1,0],f:.72,sy:.42},rear:{s:'rear',e:[3.6,2.0,15.5],t:[.3,-.2,0],f:.72,sy:.34},
+    under:{s:'under',e:[-1.2,1.0,14.0],t:[-.6,3.3,-3],f:.92,sy:-.2},ufilter:{s:'under',e:[-2.6,1.0,10.8],t:[-3.4,3.6,6.2],f:.74,sy:.3},utank:{s:'under',e:[-2.6,.9,8.6],t:[-4.2,3.55,2.8],f:.74,sy:.32},ucable:{s:'under',e:[.8,1.0,5.6],t:[2.9,2.7,-2.6],f:.86,sy:.3},
+    cab:{s:'cab',e:[-.3,8.3,8.4],t:[-.7,4.6,-2.4],f:.92,sy:.08},fuse:{s:'cab',e:[3.6,5.4,3.6],t:[4.2,3.0,-1.5],f:.78,sy:.32},lamp:{s:'cab',e:[4.0,5.0,2.4],t:[4.4,3.75,-1.6],f:.6,sy:.34},key:{s:'cab',e:[2.4,5.6,4.4],t:[2.1,2.6,-.7],f:.72,sy:.3},dash:{s:'cab',e:[1,7.4,2.6],t:[1,3.9,-1.6],f:.8,sy:.1},
+    face:{s:'face',e:[.16,-.12,5.3],t:[0,-.16,0],f:.44,sy:.27}
+  };
+  // each scene: how to build it, and where its light comes from
+  const tubes=(a,b,i,k=1)=>({d:norm([(a-.5)*2.9,1,(i%2?.34:-.75)+(b-.5)*.16]),c:[.86,1,.95].map(v=>v*1.75*k*PER/5)});
+  const lampL=(a,b,q,v,k=1)=>({d:norm([v[0]+(a-.5)*.24,v[1]+(b-.5)*.2,v[2]+(q-.5)*.24]),c:[1,.55,.25].map(x=>x*2.15*k*PER/3)});
+  const domeL=(a,b,k=1)=>{const r=Math.sqrt(a*.96),f=b*6.2832,d=[r*Math.cos(f),Math.sqrt(1-r*r),r*Math.sin(f)],y=(.17+.2*d[1])*k;return{d,c:[y*.9,y,y*1.1].map(v=>v*PER/6),dome:1}};
+  const SCN={
+    eng:{build,ctr:[0,1.4,0],R:10.5,env:[1,1,1],li:(i,a,b,q)=>i<5?tubes(a,b,i):i<8?lampL(a,b,q,[.78,.62,.42]):domeL(a,b)},
+    front:{build:buildFront,ctr:[0,0,0],R:12,env:[.8,.5,1],li:(i,a,b,q)=>i<5?{d:norm([(a-.5)*2.6-.3,1,.95+(b-.5)*.3]),c:[.86,1,.95].map(v=>v*1.3*PER/5)}:i<8?lampL(a,b,q,[-.75,.3,.6],.8):domeL(a,b)},
+    rear:{build:buildRear,ctr:[0,0,0],R:12,env:[.8,.5,1],li:(i,a,b,q)=>i<5?{d:norm([(a-.5)*2.6+.3,1,.95+(b-.5)*.3]),c:[.86,1,.95].map(v=>v*1.3*PER/5)}:i<8?lampL(a,b,q,[.75,.3,.6],.8):domeL(a,b)},
+    under:{build:buildUnder,ctr:[0,2,0],R:21,env:[0,.25,.55],li:(i,a,b,q)=>i<5?{d:norm([i%2?1:-1,.07+a*.26,(b-.5)*1.7]),c:[.8,1,.98].map(v=>v*2.6*PER/5)}:i<8?{d:norm([(a-.5)*.8,.10+b*.2,-1]),c:[1,.62,.34].map(v=>v*3.2*PER/3)}:{...domeL(Math.min(1,.35+a*.65),b,1.6)}},
+    cab:{build:buildCab,ctr:[0,3,-3],R:15,env:[.35,.25,.8],li:(i,a,b,q)=>i<5?{d:norm([(a-.5)*1.5,.62+b*.25,-.8]),c:[.8,1,.97].map(v=>v*2.0*PER/5)}:i<8?{d:norm([1,.55+(a-.5)*.2,.35+(b-.5)*.3]),c:[1,.62,.34].map(v=>v*.75*PER/3)}:domeL(a,b,1.7)},
+    face:{build:buildFace,ctr:[0,-.5,-1],R:4.6,env:[.12,.2,.5],li:(i,a,b,q)=>i<5?{d:norm([-.95+(a-.5)*.3,.42+(b-.5)*.3,.42]),c:[.55,1,.8].map(v=>v*.55*PER/5)}:i<8?{d:norm([.9,.25+(a-.5)*.3,-.15+(b-.5)*.3]),c:[1,.62,.36].map(v=>v*.5*PER/3)}:domeL(a,b,.32)}
+  };
+  const scn=n=>CAM[n].s||'eng';
+  const state=name=>({name,...sceneState(name)}); // which groups are visible, and what the labels say: decided by the game
+  const cam=(name,jx=0,jy=0)=>{const c=CAM[name],p=persp(c.f,.8,.6,60,jx*2/wW,c.sy+jy*2/wH);return mm(p,look(c.e,c.t))};
+  const bind=(u,t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);if(u)gl.uniform1i(u,i)};
+  const drawG=g=>{for(const k of g){gl.bindVertexArray(buf[k].a);gl.drawElements(gl.TRIANGLES,buf[k].n,gl.UNSIGNED_INT,0)}};
+  function gbuf(st,jx,jy){const v=cam(st.name,jx,jy);gl.bindFramebuffer(gl.FRAMEBUFFER,fb.g);gl.viewport(0,0,wW,wH);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    const q=pr.geo;gl.useProgram(q.p);gl.uniformMatrix4fv(q.u.vp,false,v);gl.uniform3fv(q.u.eye,CAM[st.name].e);bind(q.u.at,tex.at,0);gl.uniform1f(q.u.oy,scn(st.name)==='eng'?3.4:scn(st.name)==='under'?6:.5);drawG(st.g);return inv(v)}
+  function shadow(f,v,g){gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.viewport(0,0,SH,SH);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clear(gl.DEPTH_BUFFER_BIT);gl.useProgram(pr.depth.p);gl.uniformMatrix4fv(pr.depth.u.vp,false,v);drawG(g)}
+  const rad=(b,i)=>{let f=1,r=0;while(i){f/=b;r+=f*(i%b);i=Math.floor(i/b)}return r};
+  let atKey='';
+  function paint(st){const k=JSON.stringify([st.lid,st.redT,st.no,st.red,st.psi,st.lcd,st.cab,st.odo,st.volt,st.cel,st.brk]);if(k===atKey&&tex.at===paint.t)return;atKey=k;paint.t=tex.at;atlas(st);gl.bindTexture(gl.TEXTURE_2D,tex.at);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,at2);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)}
+  const keyOf=st=>[st.name,st.g.join(),st.no,st.red,st.psi,st.lcd,st.odo,st.volt,st.cel,st.brk].join('|');
+  function step(e,passes){ // add a few more light samples to a view
+    const st=e.st;paint(st);
+    while(passes-->0&&e.n<TOTAL){
+      const j=Math.floor(e.n/PER),i=e.n%PER;if(i===0||e!==job||e.iv===null){const last=j===JIT-1;e.iv=gbuf(st,last?0:rad(2,j+1)-.5,last?0:rad(3,j+1)-.5);job=e}
+      // each scene says where its light samples come from
+      const S3=SCN[scn(st.name)],{d,c,dome=0}=S3.li(i,rad(2,e.n+1),rad(3,e.n+1),rad(5,e.n+1));
+      const ctr=S3.ctr,R3=S3.R,lv=mm(ortho(R3,1,70),look(add(ctr,mul(d,35)),ctr,Math.abs(d[1])>.98?[0,0,-1]:[0,1,0]));
+      shadow(fb.sh,lv,st.g);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,e.f);gl.viewport(0,0,wW,wH);if(!e.n){gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
+      gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);const q=pr.light;gl.useProgram(q.p);bind(q.u.g0,tex.g0,0);bind(q.u.g1,tex.g1,1);bind(q.u.gz,tex.gz,2);bind(q.u.sh,tex.sh,3);
+      gl.uniformMatrix4fv(q.u.iv,false,e.iv);gl.uniformMatrix4fv(q.u.lv,false,lv);gl.uniform3fv(q.u.eye,CAM[st.name].e);gl.uniform3fv(q.u.ld,d);gl.uniform3fv(q.u.lc,dome?c.map(v=>v):c);gl.uniform1f(q.u.dome,dome);gl.uniform3fv(q.u.ek,S3.env);if(dome)gl.uniform3fv(q.u.lc,c);
+      gl.bindVertexArray(buf.none);gl.drawArrays(gl.TRIANGLES,0,3);e.n++;
+    }
+    gl.disable(gl.BLEND);bind(null,e.t,0);gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  function entry(name){ensure(scn(name));const st=state(name),k=keyOf(st);let e=cache.get(k);
+    if(!e){if(cache.size>=4){const o=[...cache.keys()].find(q=>!q.startsWith('engine'))||[...cache.keys()][0];drop(cache.get(o));cache.delete(o)}
+      const t=mkTex(wW,wH,gl.RGBA16F,0,0,gl.LINEAR,true);e={t,f:mkFb([t]),n:0,st,iv:null};cache.set(k,e)}
+    else{cache.delete(k);cache.set(k,e)}return e}
+  const proj=(name,p)=>{const v=cam(name),w=v[3]*p[0]+v[7]*p[1]+v[11]*p[2]+v[15],q=xf(v,p);return[(q[0]/w*.5+.5),(q[1]/w*.5+.5),w]};
+  let torch=null,aim=null,rate=3;
+  function draw(name,fade,dt){
+    size();const e=entry(name);if(e.n<TOTAL)rate=dt>.07?Math.max(1,rate-1):Math.min(6,rate+(dt<.045?.25:0));
+    if(e.n<TOTAL)step(e,Math.floor(rate));else if(job!==e){paint(e.st);e.iv=gbuf(e.st,0,0);job=e}
+    // the flashlight follows the pointer, or the selected part
+    const c=CAM[name],q=aim||{x:160+Math.sin(now*.43)*46,y:(name==='engine'||name==='lid'?190:140)+Math.sin(now*.61)*34};
+    const iv=inv(cam(name)),hp=(x,y,z)=>{const v=[x,y,z,1],o=[0,1,2,3].map(r=>iv[r]*v[0]+iv[4+r]*v[1]+iv[8+r]*v[2]+iv[12+r]);return[o[0]/o[3],o[1]/o[3],o[2]/o[3]]};
+    const n0=hp(q.x/160-1,1-q.y/200,-1),n1=hp(q.x/160-1,1-q.y/200,1),eng=scn(name)==='eng',D3=Math.hypot(...sub(c.t,c.e)),k=(n0[1]-2.8)/(n0[1]-n1[1]),hitp=eng?add(n0,mul(sub(n1,n0),k)):add(c.e,mul(norm(sub(n1,c.e)),D3)),ease=calm.matches?1:Math.min(1,dt*9);
+    if(!torch||torch.s!==scn(name)){torch=hitp;torch.s=scn(name)}else{const s0=torch.s;torch=add(torch,mul(sub(hitp,torch),ease));torch.s=s0}
+    const dir=norm(sub(c.t,c.e)),side=norm(cross(dir,[0,1,0])),fp=add(add(c.e,mul(side,name==='face'?.5:name==='under'?.9:1.5)),mul(dir,D3*(eng?.22:.06))),tg=[torch[0],torch[1],torch[2]];
+    const lv=mm(persp(name==='engine'?.62:.72,1,1,40),look(fp,tg));shadow(fb.fl,lv,e.st.g);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,wW,wH);gl.disable(gl.DEPTH_TEST);const o=pr.out;gl.useProgram(o.p);bind(o.u.ac,e.t,0);bind(o.u.g0,tex.g0,1);bind(o.u.g1,tex.g1,2);bind(o.u.gz,tex.gz,3);bind(o.u.sh,tex.fl,4);
+    gl.uniformMatrix4fv(o.u.iv,false,e.iv);gl.uniformMatrix4fv(o.u.lv,false,lv);gl.uniform3fv(o.u.eye,c.e);gl.uniform3fv(o.u.fp,fp);gl.uniform1f(o.u.cnt,e.n);gl.uniform1f(o.u.fade,fade);gl.uniform1f(o.u.t,calm.matches?0:Math.floor(now*18)%64);
+    gl.uniform1f(o.u.flick,calm.matches?1:h1(Math.floor(now*14))>.985?.86:1);gl.uniform3fv(o.u.ek,SCN[scn(name)].env);gl.uniform1f(o.u.on,name==='engine'?1:({face:.55,under:2.1,cab:1.0,front:.6,rear:.6}[scn(name)]||1)*.42*Math.pow(Math.hypot(...sub(c.t,c.e))/18,2)*2.4);gl.uniform2f(o.u.px,wW,wH);
+    const dr=new Float32Array(16);if(name==='throttle'&&sceneFx.drip())for(let i=0;i<3;i++){const t=(now*1.05+i/3)%1,p=proj(name,[-1,3.12-t*t*.5,-.3+.06*i]);dr.set([p[0],p[1],wW*(.017+.004*(1-t)),0],i*4)}gl.uniform4fv(o.u.dr,dr);
+    const lz={coolant:[-.12,3.35,3.35],rear:[1.2,1.5,1.1],ucable:[5.6,2.9,-3.5]}[name],rd=lz&&A.test===name?[...proj(name,lz).slice(0,2),wW*.007]:[0,0,0];gl.uniform3fv(o.u.dot3,rd);
+    gl.bindVertexArray(buf.none);gl.drawArrays(gl.TRIANGLES,0,3);cg.style.visibility='visible';
+  }
+  const ANCH={throttle:[[-1,3.6,-.3],60,58],fuel:[[-2.1,2.9,-2.95],48,52],coolant:[[-.45,3.1,3.1],58,48],canister:[[-4.15,3,2.9],70,66],exhaust:[[2.9,2.1,.4],50,80],lid:[[-3.95,3.8,-1.15],72,66],
+    battery:[[4.25,3.3,-.1],66,62],alternator:[[3.4,2,4.3],58,50],ground:[[2.75,3.4,1.95],44,40],iac:[[-1.3,3.4,1.2],40,36],egr:[[-.9,3.2,-1.75],36,34],dist:[[-2.35,2.6,1.75],54,46],coil:[[-3.35,2.4,.5],44,40],dip:[[2.3,3.85,3.2],38,36],
+    ufilter:[[-3.75,3.85,6.3],64,54],utank:[[-4.4,3.4,1.8],70,56],ucable:[[4.6,2.6,-3.4],70,60],fuse:[[4.7,2.45,-1.5],60,54],lamp:[[4.5,3.8,-1.4],52,42],key:[[2.25,2.3,-.3],50,52],dash:[[1,4.2,-1.4],104,52]};
+  return{init,get ok(){return ok},has:n=>ok&&!!CAM[n],draw,hide(){if(cg.style.visibility!=='hidden')cg.style.visibility='hidden'},
+    // refine a wide view ahead of time, while the player is still in the garage
+    warm(n='engine'){if(!ok||!S.night)return;size();const e=entry(n);if(e.n<TOTAL)step(e,1)},
+    ready(n){if(!ok||!CAM[n])return true;const e=cache.get(keyOf(state(n)));return !!e&&e.n>=PER*3},
+    progress(n){if(!CAM[n])return -1;const e=cache.get(keyOf(state(n)));return e?e.n/TOTAL:0},
+    aim(p){aim=p},
+    spot(n,d,over='engine'){if(!ok)return d;const[p,w,h]=ANCH[n],q=proj(over,p);return{x:Math.max(2,Math.min(318-w,Math.round(q[0]*320-w/2))),y:Math.max(26,Math.min(356-h,Math.round((1-q[1])*400-h/2))),w,h}}};
+})();
+BAY.init();
+
+// ---------------------------------------------------------------- 7 script
+const WHO={S:'SUPERVISOR',M:'MECHANIC',D:'DRIVER'};
+const lines=async a=>{for(const[w,t]of a)await say(WHO[w]||null,t)};
+const choice=()=>new Promise(r=>resolveEnd=r);
+const cut=async(v,o,a={})=>{await tween('fade',1,o||.4);view=VIEWS[v];amb(a);for(let i=0;i<40&&!BAY.ready(v);i++)await wait(.05);await tween('fade',0,o||.4)};
+async function record(){A.sheet=0;await cut('sheet',.4,{hum:.03});for(let i=1;i<=9;i++){A.sheet=i;sfx.tick();await wait(.35,true)}await wait(.4,true);A.sheet=10;sfx.stamp();
+  announce('Shift record. Cause: '+(S.fixed?P_(S.fault).n:'not found')+'. Addressed: '+(S.fixed?'yes':'no')+'.');await wait(8,true)}
+
+async function shift(id,back){
+  const old=G.rec[id];resetShift(id,back);const n=N(),pool=real()?n.faults:n.easy;
+  S.fault=back?old.fault:pool.includes(TEST.f)?TEST.f:pool[Math.floor(Math.random()*pool.length)];S.duds=real()&&(id==='n1'||Math.random()<.5)?1:0;if(TEST.f)S.duds=real()?1:0;
+  G.step=back?'back':id;saveRun();
+  busy++;view=VIEWS.card;amb({});await tween('fade',0,.5);sfx.clunk();await wait(2.2,true);await cut('punch',.4,{hum:.06});busy--;
+  await choice();busy++;
+  await cut('office',.35,{hum:.05});
+  await lines(back?[['S','That one came back.'],['M','Which one.'],['S','The one you said was finished.'],['S','Nobody drove it in.']]:n.intro);
+  sfx.paper();A.from='bay';await cut('order',.25,{hum:.05});await wait(5,true);busy--;
+  await go('bay');
+  await choice();busy++;
+  G.rec[id]={fixed:S.fixed,filed:S.filed,truck:n.truck,fault:S.fault,used:(old?old.used:0)+S.used.length};
+  await record();
+  if(id==='n5'){busy--;return}
+  S.post=back?-1:2;S.hood=false;S.open={};await cut('choice',.4,{});await wait(.8,true);
+  if(back)await lines(S.fixed?[['S','Okay.'],['S',"It'll stay gone this time."]]:[['S',"It's still here."],['S','Leave it with the others.']]);
+  else await lines([...(S.fixed?n.end.ok:n.end.no),...n.bye]);
+  A.punch=0;A.card=0;S.over=1;await cut('punch',.4,{hum:.05});busy--;
+  await choice();busy++;await wait(.8,true);await lines(back?[['S',"That's close enough."]]:n.clk);await tween('fade',1,.5);busy--;
+}
+
+async function finale(){
+  busy++;S.min=358;S.post=-1;S.hood=false;S.open={};A.choose=0;await cut('choice',.4,{hum:.03,wind:.05});await wait(.8,true);
+  await lines([['S',"That's all of them."],['S','That truck goes out at six.'],['M','Where is the driver?'],['S',"There isn't one on the list."],['S',"There's also another work order."]]);
+  A.choose=1;busy--;const c=await choice();busy++;const r=G.rec.n5;let end;
+  if(c==='stay'){end='stay';
+    await lines([['S','Good.']]);sfx.paper();S.finalOrder=1;await cut('order',.4,{hum:.05});await wait(6,true);
+    await cut('office',.4,{hum:.05});await lines([['M',"There's nobody in here at night."],['S','Did you look?'],['M','I was here.'],['S',"I'll put could not duplicate."]]);
+    S.over=0;A.card=0;A.punch=1;await cut('punch',.5,{hum:.06});await wait(3.5,true);
+  }else{
+    const ok=r.fixed&&r.filed===r.truck,k=ORDER.filter(q=>q!=='n5'&&!G.rec[q].fixed).length;
+    A.dawn=0;A.roll=0;A.odo=ok?31.4:Math.max(1,+odometer());A.cel=0;A.behind=0;A.dim=0;sfx.door();await cut('drive',.6,{motor:.12,road:.1});
+    tween('roll',ok?74:14,ok?40:11);tween('odo',ok?0:A.odo-1.2,ok?26:11);await wait(1.5,true);await say(null,'(The gate is open.)');
+    if(ok){end='out';await say('MECHANIC','Huh.');tween('dawn',1,16);await wait(3,true);
+      if(k){A.behind=k;sfx.starter();await say(null,'(Behind you, '+['','one truck starts','two trucks start','three trucks start','four trucks start'][k]+'.)')}else await say(null,'(There is nobody behind you.)');
+      await wait(4,true);await say(null,'(You deliver the mail.)');A.odo=0;for(let i=tweens.length;i--;)if(tweens[i].k==='odo')tweens.splice(i,1);await say(null,'(The odometer gets to zero. It stays there.)');await wait(2.5,true);A.cel=1;sfx.beep();await wait(1.6,true);await say('MECHANIC','I smell gasoline.');await wait(1.2,true);
+    }else{end='die';await wait(2,true);
+      if(r.fixed)await say(null,r.filed?'(The paperwork says you fixed the other one.)':'(Nobody signed for this one.)');
+      amb({wind:.12});sfx.clunk();for(let i=tweens.length;i--;)if(tweens[i].k==='roll'||tweens[i].k==='odo')tweens.splice(i,1);await say(null,'(It dies.)');await tween('dim',.75,1.5);await wait(1.2,true);
+      A.mech=0;A.sigh=0;A.ask=null;await cut('shoulder',.6,{wind:.14,motor:.04});await wait(2,true);sfx.door();await wait(1.2,true);A.mech=1;sfx.step();await wait(1,true);
+      const q=async(t,a)=>{await say('MECHANIC',t);A.ask=a;busy--;const x=await choice();busy++;A.ask=null;await say('DRIVER',x)};
+      await q('When does it die?',["When I'm driving.",'When it gets warm.',"I don't know anything about it."]);
+      await q('Who worked on it last?',['You did.']);
+      await q('Did it make it through the gate?',['Which gate?','I thought this was through it.']);
+      A.sigh=1;sfx.sigh();await wait(3.6,true);A.sigh=0;await say('MECHANIC',"I'll write it up.");await say(null,'(They hand you a work order. It is already signed.)');
+    }
+  }
+  addEnd(end);clearRun();A.end=end;A.sheet=0;await cut('end',.8,{wind:.05});for(let i=1;i<=7;i++){A.sheet=i;(i<7?sfx.tick:sfx.stamp)();await wait(.5,true)}
+  busy--;announce(ENDS[end].join('. '));await choice();await tween('fade',1,.5);
+}
+
+// saved progress: this browser only
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const loadRun=()=>{const r=store.get('dlo.run');return r&&r.rec&&(r.step==='back'||NIGHTS[r.step])?r:null},saveRun=()=>store.set('dlo.run',G),clearRun=()=>store.set('dlo.run',null);
+const loadEnds=()=>store.get('dlo.ends')||[],addEnd=e=>{const a=loadEnds();if(!a.includes(e))store.set('dlo.ends',[...a,e])};
+const newRun=mode=>{G={mode,step:'n1',rec:{}}};
+// For testing: #real,n3,alt in the address starts that night with that fault.
+const TEST={};{const[m,n,f]=location.hash.slice(1).split(',');if(NIGHTS[n])Object.assign(TEST,{m,n,f})}
+async function game(){
+  for(;;){
+    D=K=null;sel=-1;resetShift('n1');view=VIEWS.title;amb({wind:.12,hum:.02});await tween('fade',0,.6);
+    await choice();busy++;await tween('fade',1,.3);busy--;
+    if(TEST.n){G.mode=TEST.m==='real'?'real':'easy';G.step=TEST.n;for(const k of ORDER)if(k<TEST.n&&!G.rec[k])G.rec[k]={fixed:k!=='n2',truck:NIGHTS[k].truck,fault:NIGHTS[k].easy[0],used:1}}
+    const from=G.step;
+    for(const id of ORDER.slice(0,4))if(from!=='back'&&id>=from)await shift(id);
+    const b=ORDER.slice(0,4).find(k=>!G.rec[k].fixed);
+    if(from!=='n5'&&b)await shift(b,true);
+    await shift('n5');await finale();TEST.n=TEST.f=null;
+  }
+}
+
+// ---------------------------------------------------------------- loop
+let last=0,lastDraw=-1,torchAt=null; // where the player last pointed the flashlight
+for(const n of['pointermove','pointerdown'])cv.addEventListener(n,e=>{torchAt={...at(e),t:now}});
+function frame(ms){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.1,(ms-last)/1000||0);last=ms;now+=dt;if(busy||D||K)quiet=now;
+  for(let i=tweens.length;i--;){const t=tweens[i],p=t.s?Math.min(1,(now-t.t0)/t.s):1;A[t.k]=t.from+(t.to-t.from)*(p<.5?2*p*p:1-2*(1-p)*(1-p));if(p>=1){A[t.k]=t.to;tweens.splice(i,1);t.r()}}
+  for(let i=waits.length;i--;)if(now>=waits[i].t){const w=waits[i];waits.splice(i,1);w.r()}
+  if(D&&D.n<D.text.length){const a=Math.floor(D.n);D.n=Math.min(D.text.length,D.n+dt*38);if(D.who&&Math.floor(D.n)>a&&Math.floor(D.n)%3===0&&D.text[Math.floor(D.n)-1]!==' ')sfx.voice(D.who)}
+  if(ms-lastDraw<30)return;const drawDt=Math.min(.25,(ms-lastDraw)/1000);lastDraw=ms;
+  boil=calm.matches?0:Math.floor(now*5)%3;seed=0;ox=oy=0;sc=1;clip=[0,0,W,H];stack.length=0;
+  const in3d=view&&BAY.has(here());
+  if(in3d){px.fill(0);const q=spots()[sel];BAY.aim(torchAt&&now-torchAt.t<6?torchAt:q&&!q.row&&!q.bar?{x:q.x+q.w/2,y:q.y+q.h/2}:null);BAY.draw(here(),1-A.fade,drawDt)}
+  else{BAY.hide();if(view)view.draw();if(!/order|manual|sheet|close|scan|card|end/.test(here()))vignette();shade(C.black,A.fade);if(here()==='bay'&&!busy){const a=N().areas.map(k=>k==='cab'&&N().face&&!S.faced&&!S.back?'face':k);const w=a.find(k=>BAY.progress(k)<1&&(k!=='engine'||S.night));if(w)BAY.warm(w)}}if(A.spend)TC(A.spend+' MINUTES',160,190,C.text);
+  seed=90000;hud();dialog();
+  cx2d.putImageData(img,0,0);
+}
+resetShift('n1');game();requestAnimationFrame(frame);
+window.DLO={get view(){return here()},get spots(){return spots().map(({x,y,w,h,label})=>({x,y,w,h,label}))},
+  get light(){return BAY.ok?BAY.progress(here()):-1},get busy(){return !!(busy||D||K)},get line(){return D?(D.who||'')+': '+D.text:''},get state(){return JSON.parse(JSON.stringify(S))},get run(){return JSON.parse(JSON.stringify(G))}};
+</script>
+</body>
+</html>
