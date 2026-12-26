@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SMELLS GASOLINE</title>
+<meta name="claude:search" content="Smells Gasoline, a Dead Letter Office concept demo. A creepy, deadpan mechanic game set in a mail truck garage at night. Clock in, take a work order, read a scan tool, test the engine, replace the failed part and verify it. Hand-drawn low-resolution art, played by touch, mouse or keyboard.">
+<style>
+html,body{margin:0;height:100%;background:#05060b;overflow:hidden;overscroll-behavior:none}
+body{display:flex;align-items:center;justify-content:center;position:fixed;inset:0}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none}
+#live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<canvas id="c" width="320" height="400" tabindex="0" role="application"
+ aria-label="Smells Gasoline, a Dead Letter Office demo. Arrow keys choose, Enter acts, Escape goes back, M mutes."></canvas>
+<div id="live" aria-live="polite"></div>
+<script>
+'use strict';
+/* =====================================================================
+   DEAD LETTER OFFICE: "SMELLS GASOLINE" (concept demo)
+   One truck, one full loop: clock in, work order, scan, test, replace,
+   verify, clock out. One file. Everything is drawn and heard from code.
+   Keys: arrows choose, Enter acts, Esc back, 1-5 pick a row, M mute.
+   Sections 1-5 are the same engine as index.html.
+   ===================================================================== */
+
+// ---------------------------------------------------------------- 1 screen
+const W=320,H=400;
+const cv=document.getElementById('c'),cx2d=cv.getContext('2d',{alpha:false});
+const img=cx2d.createImageData(W,H),px=new Uint32Array(img.data.buffer);
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+
+function fit(){
+  const dpr=window.devicePixelRatio||1;
+  const s=Math.min(innerWidth/W,innerHeight/H)*dpr;
+  // Whole device pixels when that costs little; otherwise fill the screen.
+  const f=Math.floor(s),k=(f>=1&&f/s>0.86)?f:s;
+  cv.style.width=W*k/dpr+'px';cv.style.height=H*k/dpr+'px';
+}
+addEventListener('resize',fit);fit();
+
+const hex=h=>{const n=parseInt(h.slice(1),16);return (0xff000000|((n&255)<<16)|(n&0xff00)|(n>>16))>>>0};
+const C={};
+for(const [k,v] of Object.entries({
+  ink:'#080a13',black:'#030409',sky0:'#0d1226',sky1:'#141b38',sky2:'#1f2a50',sky3:'#2e3a63',
+  hill:'#0e1427',hill2:'#121a30',grass:'#15231f',grass2:'#1c2e27',road:'#21253a',road2:'#2a2f47',line:'#a8935a',
+  white:'#b9c2d3',whiteS:'#8490ac',whiteD:'#596482',blue:'#2f4c86',blueD:'#223560',red:'#9c3a3f',redD:'#652a35',
+  glass:'#1b2947',glass2:'#2b3f66',amber:'#efa93f',amberD:'#7b4b26',yellow:'#e8cf62',yellowD:'#a3823a',
+  steel:'#69738c',steelD:'#434b63',steelL:'#98a3b8',dark:'#131725',dark2:'#1c2133',rust:'#7a4a38',
+  skin:'#b58d74',skinS:'#8a6358',skin2:'#a17a63',skin2S:'#74524a',hair:'#2d2430',uni:'#5b7299',uniD:'#3c4e74',
+  over:'#4d5a45',overD:'#343f35',beanie:'#7b3b36',beanieD:'#552a2d',paper:'#d3c9a8',paperS:'#a99d7e',paperInk:'#2a2836',
+  brown:'#8d6a46',brownD:'#5f4633',brass:'#c49a4a',brassD:'#7d5d30',moon:'#d9d6bd',text:'#dfe3ea',dim:'#7f8aa6',eye:'#e5e4d8',green:'#64a07a'
+})) C[k]=hex(v);
+
+let boil=0,seed=0;            // boil = which wobble frame, seed = per-shape counter
+let ox=0,oy=0,sc=1;           // drawing offset and scale
+let clip=[0,0,W,H];
+const stack=[];
+const push=(x,y,s=1)=>{stack.push([ox,oy,sc]);ox+=x*sc;oy+=y*sc;sc*=s};
+const pop=()=>{[ox,oy,sc]=stack.pop()};
+const h1=n=>{n=Math.imul(n^(n>>>15),0x2c1b3c6d);n=Math.imul(n^(n>>>12),0x297a2d39);return((n^(n>>>15))>>>0)/4294967296};
+const B4=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16);
+
+function clear(c){px.fill(c)}
+// Exact rectangle, screen space, no wobble.
+function box(c,x,y,w,h){
+  const x0=Math.max(clip[0],Math.round(x)),x1=Math.min(clip[2],Math.round(x+w));
+  const y0=Math.max(clip[1],Math.round(y)),y1=Math.min(clip[3],Math.round(y+h));
+  if(x1>x0)for(let j=y0;j<y1;j++)px.fill(c,j*W+x0,j*W+x1);
+}
+function mix(d,c,a){
+  const r=(d&255)+((c&255)-(d&255))*a,g=((d>>8)&255)+(((c>>8)&255)-((d>>8)&255))*a,b=((d>>16)&255)+(((c>>16)&255)-((d>>16)&255))*a;
+  return (0xff000000|(b<<16)|(g<<8)|r)>>>0;
+}
+function scan(p,fn){
+  const n=p.length/2;let y0=1e9,y1=-1e9;
+  for(let i=0;i<n;i++){const y=p[i*2+1];if(y<y0)y0=y;if(y>y1)y1=y}
+  y0=Math.max(clip[1],Math.floor(y0));y1=Math.min(clip[3]-1,Math.ceil(y1));
+  const xs=[];
+  for(let y=y0;y<=y1;y++){
+    xs.length=0;const yc=y+.5;
+    for(let i=0,j=n-1;i<n;j=i++){
+      const ay=p[i*2+1],by=p[j*2+1];
+      if((ay>yc)!==(by>yc))xs.push(p[i*2]+(yc-ay)/(by-ay)*(p[j*2]-p[i*2]));
+    }
+    xs.sort((a,b)=>a-b);
+    for(let k=0;k+1<xs.length;k+=2){
+      const a=Math.max(clip[0],Math.round(xs[k])),b=Math.min(clip[2],Math.round(xs[k+1]));
+      if(b>a)fn(y,a,b);
+    }
+  }
+}
+function stroke(c,x0,y0,x1,y1,w){
+  const m=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));
+  if(m>4000)return;
+  const n=Math.max(1,Math.ceil(m)),o=(w-1)/2;
+  for(let i=0;i<=n;i++){
+    const x=Math.round(x0+(x1-x0)*i/n-o),y=Math.round(y0+(y1-y0)*i/n-o);
+    for(let b=0;b<w;b++){const yy=y+b;if(yy<clip[1]||yy>=clip[3])continue;
+      for(let a=0;a<w;a++){const xx=x+a;if(xx>=clip[0]&&xx<clip[2])px[yy*W+xx]=c}}
+  }
+}
+// Transform, subdivide and jitter an outline so every edge looks hand ruled.
+function wob(pts,closed,j){
+  const out=[],n=pts.length/2,id=++seed;let k=0;
+  const J=(j===undefined?.85:j)*Math.min(1.2,.5+sc*.5);
+  const add=(x,y)=>{k++;const q=id*7919+k*131+boil*104729;out.push(x+(h1(q)-.5)*2*J,y+(h1(q+57)-.5)*2*J)};
+  for(let i=0;i<n;i++){
+    const x=ox+pts[i*2]*sc,y=oy+pts[i*2+1]*sc;add(x,y);
+    if(i===n-1&&!closed)break;
+    const m=(i+1)%n,x2=ox+pts[m*2]*sc,y2=oy+pts[m*2+1]*sc;
+    const d=Math.hypot(x2-x,y2-y),s=Math.min(24,Math.floor(d/22));
+    for(let q=1;q<=s;q++)add(x+(x2-x)*q/(s+1),y+(y2-y)*q/(s+1));
+  }
+  return out;
+}
+// P: filled polygon with wobbly outline. o: {w: outline width (0 none), ink, a: alpha, j: jitter}
+function P(fill,pts,o={}){
+  const p=wob(pts,true,o.j);
+  if(fill!==null){
+    if(o.a!==undefined)scan(p,(y,a,b)=>{for(let i=y*W+a,e=y*W+b;i<e;i++)px[i]=mix(px[i],fill,o.a)});
+    else scan(p,(y,a,b)=>px.fill(fill,y*W+a,y*W+b));
+  }
+  const w=o.w===undefined?2:o.w;
+  if(w)for(let i=0,n=p.length/2,ink=o.ink||C.ink;i<n;i++){const m=(i+1)%n;stroke(ink,p[i*2],p[i*2+1],p[m*2],p[m*2+1],w)}
+}
+function R(fill,x,y,w,h,o){P(fill,[x,y,x+w,y,x+w,y+h,x,y+h],o)}
+function E(fill,x,y,rx,ry,o={}){
+  const n=o.n||Math.max(8,Math.min(28,Math.round(Math.max(rx,ry)*sc/3)+7)),p=[];
+  for(let i=0;i<n;i++){const a=i/n*Math.PI*2;p.push(x+Math.cos(a)*rx,y+Math.sin(a)*ry)}
+  P(fill,p,{j:.5,...o});
+}
+function L(c,pts,w=2,j){const p=wob(pts,false,j);for(let i=0;i+3<p.length;i+=2)stroke(c,p[i],p[i+1],p[i+2],p[i+3],w)}
+// Dithered pool of light.
+function glow(c,x,y,rx,ry,a){
+  x=ox+x*sc;y=oy+y*sc;rx*=sc;ry*=sc;
+  const y0=Math.max(clip[1],Math.floor(y-ry)),y1=Math.min(clip[3],Math.ceil(y+ry)),x0=Math.max(clip[0],Math.floor(x-rx)),x1=Math.min(clip[2],Math.ceil(x+rx));
+  for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
+    const dx=(i-x)/rx,dy=(j-y)/ry,d=1-dx*dx-dy*dy;if(d<=0)continue;
+    const q=Math.floor(d*3+B4[(j&3)*4+(i&3)])/3;
+    if(q>0)px[j*W+i]=mix(px[j*W+i],c,Math.min(1,q)*a);
+  }
+}
+// Vertical dithered gradient through a list of colours.
+function sky(cols,y0,y1){
+  const n=cols.length-1;
+  for(let y=Math.max(clip[1],Math.floor(y0));y<Math.min(clip[3],y1);y++){
+    const t=Math.max(0,Math.min(.9999,(y-y0)/(y1-y0)))*n,k=Math.floor(t),f=t-k;
+    for(let x=clip[0];x<clip[2];x++)px[y*W+x]=f>B4[(y&3)*4+(x&3)]?cols[k+1]:cols[k];
+  }
+}
+const vig=new Float32Array(W*H);
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const dx=(x-W/2)/(W/2),dy=(y-H/2)/(H/2),d=Math.max(0,dx*dx*.55+dy*dy*.5-.42);
+  vig[y*W+x]=Math.floor(Math.min(1,d*1.6)*4+B4[(y&3)*4+(x&3)])/4*.5;
+}
+function vignette(){for(let i=0;i<px.length;i++)if(vig[i])px[i]=mix(px[i],C.black,vig[i])}
+function shade(c,a){if(a>=1)px.fill(c);else if(a>0)for(let i=0;i<px.length;i++)px[i]=mix(px[i],c,a)}
+
+// ---------------------------------------------------------------- 2 text
+// Glyphs: X11 misc-fixed 8x13 bold (public domain), 13 bytes each, ASCII 32-126.
+const FONT='0000000000000000000000000000181818181818180018180000006c6c6c6c000000000000000000006c6cfefe6cfefe6c6c000000107cd6d0f07c1e16d67c100000e6a6ec181830306ecace00000000000078cccc78cecc7e000000181818180000000000000000000c1830306060603030180c0000603018180c0c0c18183060000000001010fe38386c4400000000000018187e7e181800000000000000000000003c1c1c1830000000000000007e0000000000000000000000000000183c180000000206060c183060c0c080000000386cc6c6c6c6c6c66c380000001838781818181818187e0000007cc6c6060c183060c0fe000000fe060c183c060606c67c0000000c1c3c6cccccfe0c0c0c000000fec0c0fce6060606c67c0000003c60c0c0fce6c6c6e67c000000fe06060c1818303030300000007cc6c6c67cc6c6c6c67c0000007ccec6c6ce7e06060c780000000000183c180000183c180000000000183c18003c1c1c1830000000060c18306030180c06000000000000007e00007e0000000000006030180c060c1830600000007cc6c6060c1818001818000000007cfeceded2d2dee07e000000387cc6c6c6fec6c6c6c6000000fc6666667c66666666fc0000007ce6c6c0c0c0c0c6e67c000000fc6666666666666666fc000000fec0c0c0f8c0c0c0c0fe000000fec0c0c0f8c0c0c0c0c00000007cc6c6c0c0c0cec6c67c000000c6c6c6c6fec6c6c6c6c60000003c18181818181818183c0000000e060606060606c6c67c000000c6c6ccd8f0f0d8ccc6c6000000c0c0c0c0c0c0c0c0c2fe000000c6c6eefed6c6c6c6c6c6000000c6c6e6e6f6dececec6c60000007cc6c6c6c6c6c6c6c67c000000fcc6c6c6c6fcc0c0c0c00000007cc6c6c6c6c6c6c6de7c060000fcc6c6c6fcf8ccccc6c60000007cc6c6c07c0606c6c67c0000007e181818181818181818000000c6c6c6c6c6c6c6c6c67c000000c6c6c6c6446c6c383810000000c6c6c6c6c6c6d6d6fe6c000000c6c66c6c38386c6cc6c60000006666663c3c1818181818000000fe06060c183060c0c0fe0000007c6060606060606060607c000080c0c06030180c0606020000007c0c0c0c0c0c0c0c0c0c7c000010386cc600000000000000000000000000000000000000fe000030180c000000000000000000000000007c067ec6c6ce76000000c0c0c0dce6c6c6c6e6dc0000000000007ce6c0c0c0e67c00000006060676cec6c6c6ce760000000000007cc6c6fec0c67c0000003c66606060fc606060600000000000007ecccccc78f07cc67c00c0c0c0dce6c6c6c6c6c60000000018180038181818183c000000000606000e06060606c6c67c00c0c0c0ccd8f0f0d8ccc60000003818181818181818183c0000000000006cfed6d6c6c6c6000000000000dce6c6c6c6c6c60000000000007cc6c6c6c6c67c000000000000dce6c6c6c6e6dcc0c00000000076cec6c6c6ce76060600000000dce6c0c0c0c0c00000000000007cc660380cc67c00000060606060fc606060663c000000000000c6c6c6c6c6ce76000000000000c6c6c6c66c6c38000000000000c6c6c6d6d6fe6c000000000000c6c66c386cc6c6000000000000c6c6c6c6ce7606c67c00000000fe0c183060c0fe0000001e3030301870183030301e000018181818181818181818000000780c0c0c180e180c0c0c7800000072fe9c0000000000000000';
+const GL=[];for(let i=0;i<95*13;i++)GL.push(parseInt(FONT.substr(i*2,2),16));
+function T(s,x,y,c,k=1,max=1e9,dk=null){
+  x=Math.round(x);y=Math.round(y);
+  for(let n=0;n<s.length&&n<max;n++){
+    const g=(s.charCodeAt(n)-32)*13;if(g<0||g>=GL.length)continue;
+    for(let r=0;r<13;r++){const b=GL[g+r];if(b)for(let q=0;q<8;q++)if(b&(128>>q)){
+      if(dk!==null)box(dk,x+(n*8+q+1)*k,y+(r+1)*k,k,k);
+    }}
+    for(let r=0;r<13;r++){const b=GL[g+r];if(b)for(let q=0;q<8;q++)if(b&(128>>q))box(c,x+(n*8+q)*k,y+r*k,k,k)}
+  }
+}
+const TC=(s,x,y,c,k=1,dk=null)=>T(s,x-s.length*4*k,y,c,k,1e9,dk);
+function wrap(s,n){
+  const out=[];let l='';
+  for(const w of s.split(' ')){if(l&&(l+' '+w).length>n){out.push(l);l=w}else l=l?l+' '+w:w}
+  if(l)out.push(l);return out;
+}
+
+// ---------------------------------------------------------------- 3 sound
+const S$={ctx:null,out:null,muted:false,noise:null,amb:{}};
+function audio(){
+  if(S$.ctx){if(S$.ctx.state!=='running')S$.ctx.resume().catch(()=>{});return}
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  try{
+    const a=S$.ctx=new AC();a.resume&&a.resume().catch(()=>{});
+    const cmp=a.createDynamicsCompressor();cmp.connect(a.destination);
+    S$.out=a.createGain();S$.out.gain.value=S$.muted?0:.8;S$.out.connect(cmp);
+    const b=S$.noise=a.createBuffer(1,a.sampleRate*2,a.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    // beds: wind, engine, electrical hum. All start silent.
+    const bed=(k,node,f,type,q)=>{const g=a.createGain(),fl=a.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;
+      g.gain.value=0;node.connect(fl);fl.connect(g);g.connect(S$.out);node.start();S$.amb[k]={g,fl,node}};
+    const nz=()=>{const n=a.createBufferSource();n.buffer=b;n.loop=true;return n};
+    const os=(t,f)=>{const o=a.createOscillator();o.type=t;o.frequency.value=f;return o};
+    bed('wind',nz(),260,'bandpass',.9);bed('road',nz(),140,'lowpass',.5);bed('motor',os('sawtooth',46),180,'lowpass',1);
+    bed('hum',os('triangle',59),400,'lowpass',1);bed('drag',nz(),700,'bandpass',5);bed('spin',os('square',30),500,'bandpass',2);
+    const lfo=os('sine',.11),lg=a.createGain();lg.gain.value=110;lfo.connect(lg);lg.connect(S$.amb.wind.fl.frequency);lfo.start();
+    S$.lv={};
+  }catch(e){S$.ctx=null}
+}
+function amb(o){ // set bed levels, e.g. amb({wind:.2}); omitted beds go quiet
+  if(!S$.ctx)return;const t=S$.ctx.currentTime;
+  for(const k in S$.amb){const v=o[k]||0;if(S$.lv[k]!==v){S$.lv[k]=v;S$.amb[k].g.gain.setTargetAtTime(v,t,.25)}}
+}
+function bed(k,v,f){const b=S$.ctx&&S$.amb[k];if(!b)return;const t=S$.ctx.currentTime;S$.lv[k]=v;b.g.gain.setTargetAtTime(v,t,.05);
+  if(f)(b.node.frequency||b.fl.frequency).setTargetAtTime(f,t,.05)}
+function tone(f,d,o={}){
+  const a=S$.ctx;if(!a)return;const t=a.currentTime+(o.at||0),g=a.createGain(),v=o.v||.1;
+  const n=a.createOscillator();n.type=o.type||'sine';n.frequency.setValueAtTime(f,t);if(o.to)n.frequency.exponentialRampToValueAtTime(o.to,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+(o.atk||.008));g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  let e=n;if(o.f){const q=a.createBiquadFilter();q.type=o.ft||'bandpass';q.frequency.value=o.f;q.Q.value=o.q||2;n.connect(q);e=q}
+  if(o.vib){const l=a.createOscillator(),lg=a.createGain();l.frequency.value=o.vib;lg.gain.value=o.vd||4;l.connect(lg);lg.connect(n.frequency);l.start(t);l.stop(t+d)}
+  e.connect(g);g.connect(S$.out);n.start(t);n.stop(t+d+.05);
+}
+function hiss(d,o={}){
+  const a=S$.ctx;if(!a)return;const t=a.currentTime+(o.at||0),n=a.createBufferSource(),q=a.createBiquadFilter(),g=a.createGain();
+  n.buffer=S$.noise;n.loop=true;q.type=o.ft||'bandpass';q.Q.value=o.q||1;q.frequency.setValueAtTime(o.f||800,t);
+  if(o.to)q.frequency.exponentialRampToValueAtTime(o.to,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(o.v||.1,t+(o.atk||.005));g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  n.connect(q);q.connect(g);g.connect(S$.out);n.start(t,Math.random());n.stop(t+d+.05);
+}
+const sfx={
+  ring(){for(let k=0;k<2;k++)for(let i=0;i<11;i++){tone(i%2?1320:1080,.06,{at:k*.75+i*.045,v:.05,type:'triangle'})}},
+  step(){hiss(.09,{f:420,v:.16});hiss(.07,{f:300,v:.12,at:.34})},
+  creak(){tone(210,.55,{to:340,type:'sawtooth',f:900,q:7,v:.12});tone(120,.5,{to:95,type:'sawtooth',f:500,q:6,v:.1,at:.1});hiss(.12,{f:180,v:.35,at:.55})},
+  clunk(){tone(82,.28,{to:44,v:.4});hiss(.08,{f:900,v:.2})},
+  tick(){hiss(.018,{f:2600,q:3,v:.07})},
+  door(){hiss(.03,{f:2100,q:4,v:.35});tone(620,.14,{to:480,v:.12,type:'triangle'});hiss(.03,{f:1500,q:4,v:.3,at:.42});tone(540,.2,{to:400,v:.13,type:'triangle',at:.42})},
+  stamp(){tone(70,.35,{to:32,v:.7});hiss(.1,{f:300,ft:'lowpass',v:.7})},
+  paper(){hiss(.2,{f:3200,to:1800,q:.7,v:.12})},
+  hazard(on){hiss(.012,{f:on?1900:1300,q:5,v:.05})},
+  // the sigh: in through the nose, a wait, then all of it out
+  sigh(){hiss(1.0,{f:1500,to:2300,q:1.6,v:.09,atk:.8});
+    hiss(2.6,{f:1300,to:330,q:1.1,v:.42,atk:.35,at:1.15});hiss(2.3,{f:2600,to:900,q:2,v:.09,atk:.3,at:1.15});
+    tone(128,2.0,{to:74,type:'sawtooth',f:520,q:1.4,v:.07,atk:.4,at:1.2})},
+  starter(){for(let i=0;i<7;i++){tone(88+(i%2)*14,.1,{type:'sawtooth',f:400,v:.2,at:i*.13})}hiss(.6,{f:160,ft:'lowpass',v:.5,at:.95,atk:.1});tone(38,.9,{to:60,type:'sawtooth',f:240,v:.4,at:.95})},
+  // "CLUE FOUND": something under the floor and something above the ceiling
+  clue(){[55,58.3,82.4].forEach((f,i)=>tone(f,4.2,{type:'sawtooth',f:210+i*60,q:1,v:.16,atk:.5}));
+    tone(622,3.6,{to:587,v:.055,atk:.9,vib:5.2,vd:9});tone(659,3.4,{to:554,v:.04,atk:1.2,vib:4.6,vd:11,at:.2});
+    hiss(3,{f:3400,to:900,q:9,v:.05,atk:1.4})},
+  voice(who){const m=who!=='DRIVER',f=(who==='SUPERVISOR'?108:m?86:132)*(1+Math.random()*.22);tone(f,.075,{type:'sawtooth',f:m?430:900,q:m?2:3.5,v:m?.12:.1,to:f*.93})},
+  cricket(){for(let i=0;i<3;i++)tone(4300,.035,{v:.012,at:i*.06})},
+  crow(){tone(520,.22,{to:380,type:'sawtooth',f:1300,q:3,v:.06})},
+  crank(){for(let i=0;i<14;i++)tone(84+(i%2)*16,.11,{type:'sawtooth',f:380,v:.2,at:i*.15})},
+  beep(){tone(1480,.12,{type:'square',v:.05});tone(1480,.16,{type:'square',v:.05,at:.2})},
+  ratchet(){for(let i=0;i<9;i++)hiss(.02,{f:2400,q:4,v:.22,at:i*.07+(i>4?.25:0)})},
+  hissy(){hiss(1.1,{f:3800,q:.8,v:.16,atk:.1})},
+  dark(){tone(58,2.6,{to:24,type:'sawtooth',f:200,v:.4})}
+};
+function mute(){S$.muted=!S$.muted;if(S$.ctx)S$.out.gain.setTargetAtTime(S$.muted?0:.8,S$.ctx.currentTime,.02)}
+document.addEventListener('visibilitychange',()=>{const a=S$.ctx;stopHold();if(a){document.hidden?a.suspend():a.resume().catch(()=>{})}});
+
+// ---------------------------------------------------------------- 4 state + input
+let now=0,frameNo=0;
+let S,A;                       // S: the case. A: loose animation values.
+function reset(){
+  S={min:120,log:[],used:[],asked:{},stock:{inj:2,reg:2,ect:2,purge:2,o2:1},hand:null,fault:null,fixed:false,duds:1,badOnes:0,
+    running:true,verified:false,scanned:false,hood:false,swap:false,post:0,visits:0,away:false,ending:null,filed:null};
+  A={fade:1,card:0,punch:0,psi:0,sheet:0,page:0,spend:0,test:null,from:'bay'};
+}
+const waits=[],tweens=[];
+let quiet=0;               // last moment a line or cutscene was up
+let D=null,K=null,busy=0,view=null,sel=-1,mouse=null,holding=null,resolveEnd=null;
+const live=document.getElementById('live');
+const announce=t=>{live.textContent=t};
+
+const wait=(s,skip=false)=>new Promise(r=>waits.push({t:now+s,skip,r}));
+const tween=(k,to,s,skip=false)=>new Promise(r=>tweens.push({k,from:A[k],to,t0:now,s,skip,r}));
+const say=(who,text)=>new Promise(r=>{D={who,text,lines:wrap(text,36),n:0,t:now,r};announce((who?who+': ':'')+text)});
+async function run(fn){busy++;sel=-1;stopHold();try{await fn()}finally{busy--}}
+async function go(name,step=true){
+  if(step)sfx.step();
+  await tween('fade',1,.18);view=VIEWS[name];sel=-1;stopHold();
+  if(view.enter)view.enter();
+  await tween('fade',0,.22);
+  announce(view.title+'. '+view.spots().map(s=>s.label).join(', '));
+  if(view.arrive)await view.arrive();
+}
+const spots=()=>busy||!view||D||K?[]:view.spots();
+function advance(){
+  if(K){if(now-K.t>.7){const k=K;K=null;k.r()}return}
+  if(D){if(D.n<D.text.length)D.n=D.text.length;else{const d=D;D=null;d.r()}return}
+  for(let i=waits.length;i--;)if(waits[i].skip)waits[i].t=now;
+  for(const t of tweens)if(t.skip)t.s=0;
+}
+function startHold(sp){holding=sp;if(sp.press)sp.press()}
+function stopHold(){if(holding){const h=holding;holding=null;if(h.release)h.release()}}
+function use(sp){if(sp.hold)startHold(sp);else run(sp.act)}
+
+function at(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
+function hit(p,pad=0){
+  const s=spots();let best=-1,ba=1e9;
+  s.forEach((q,i)=>{if(p.x>=q.x-pad&&p.x<q.x+q.w+pad&&p.y>=q.y-pad&&p.y<q.y+q.h+pad&&q.w*q.h<ba){ba=q.w*q.h;best=i}});
+  return best;
+}
+const inMute=p=>p.x>W-40&&p.y<34;
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+  if(e.button>0)return;e.preventDefault();cv.focus({preventScroll:true});audio();
+  const p=at(e);mouse=e.pointerType==='mouse'?p:null;
+  if(inMute(p)){mute();return}
+  if(busy||D||K){advance();return}
+  if(now-quiet<.3)return; // a tap meant for the last line must not land on the scene
+  let i=hit(p);if(i<0&&e.pointerType!=='mouse')i=hit(p,10);
+  if(i<0)return;
+  sel=i;const sp=spots()[i];
+  if(sp.hold){try{cv.setPointerCapture(e.pointerId)}catch(_){}drag={id:e.pointerId,y:p.y}}
+  use(sp);
+});
+cv.addEventListener('pointermove',e=>{
+  const p=at(e);
+  if(e.pointerType==='mouse'){mouse=p;if(!holding){const i=hit(p);if(i>=0)sel=i;else if(!busy)sel=-1}
+    cv.style.cursor=inMute(p)||hit(p)>=0||busy||D||K?'pointer':'default'}
+  if(drag&&drag.id===e.pointerId&&holding&&holding.drag){holding.drag(drag.y-p.y);drag.y=p.y}
+});
+for(const n of ['pointerup','pointercancel'])addEventListener(n,e=>{if(drag&&drag.id===e.pointerId){drag=null;stopHold()}if(e.type==='pointerup')audio()});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+let heldKey=null;
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key,go1=k==='Enter'||k===' ';
+  if(k==='m'||k==='M'){if(!e.repeat){audio();mute()}return}
+  if(go1||k.startsWith('Arrow')||k==='Escape')e.preventDefault();
+  if(e.repeat)return;
+  if(go1||k==='Escape'||/^[1-9]$/.test(k))audio();
+  if(busy||D||K){if(go1)advance();return}
+  if(go1&&now-quiet<.3)return;
+  const s=spots();if(!s.length)return;
+  if(k==='Escape'){const b=s.find(q=>q.back);if(b)use(b);return}
+  if(/^[1-9]$/.test(k)){const q=s.find(q=>q.key===k);if(q)use(q);return}
+  if(k.startsWith('Arrow')){
+    if(holding)return;
+    const d=k==='ArrowRight'||k==='ArrowDown'?1:-1;
+    sel=sel<0?(d>0?0:s.length-1):(sel+d+s.length)%s.length;announce(s[sel].label);return;
+  }
+  if(go1){if(sel<0){sel=0;if(s.length>1){announce(s[0].label);return}}heldKey=k;use(s[sel])}
+});
+addEventListener('keyup',e=>{if(e.key===heldKey){heldKey=null;stopHold()}});
+addEventListener('blur',()=>{heldKey=null;drag=null;stopHold()});
+
+// ---------------------------------------------------------------- 5 drawing
+const blink=()=>(now%1.3)<.65;
+function stars(dx,y0,y1,n=60){
+  for(let i=0;i<n;i++){const x=Math.floor(((h1(i*91+5)*W*1.6-dx*.15)%(W*1.6)+W*1.6)%(W*1.6)),y=Math.floor(y0+h1(i*37+2)*(y1-y0));
+    if(S.lampsOut&&i%7)continue;
+    box(h1(i*13+Math.floor(now*1.5))>.93?C.sky3:C.whiteD,x,y,1,1)}
+}
+function moon(x,y,r=17){if(S.lampsOut)return;glow(C.sky3,x,y,r*3,r*3,.45);E(C.moon,x,y,r,r,{ink:C.sky0});E(C.paperS,x-r*.3,y-r*.2,r*.24,r*.2,{w:0});E(C.paperS,x+r*.35,y+r*.3,r*.17,r*.14,{w:0})}
+function pole(x,y,h){R(C.ink,x-2,y-h,5,h,{w:1});R(C.ink,x-17,y-h+7,36,4,{w:1});for(const d of[-14,-6,8,16])box(C.steelD,ox+(x+d)*sc,oy+(y-h+3)*sc,2,4)}
+function wire(x0,y0,x1,y1,sag){const p=[];for(let i=0;i<=10;i++){const t=i/10;p.push(x0+(x1-x0)*t,y0+(y1-y0)*t+Math.sin(t*Math.PI)*sag)}L(C.ink,p,1,.3)}
+
+// Head and shoulders. Origin at the chin.
+function bust(who,o={}){
+  const m=who==='MECHANIC',v=who==='SUPERVISOR',sk=m?C.skin2:C.skin,ss=m?C.skin2S:C.skinS,cl=m?C.over:v?C.white:C.uni,cd=m?C.overD:v?C.whiteS:C.uniD;
+  const d=o.drop||0,talk=o.talk&&Math.floor(now*9)%2;
+  // shoulders
+  P(cl,[-20,14+d,-62,30+d,-78,120,78,120,62,30+d,20,14+d]);
+  P(cd,[-20,14+d,0,38+d,20,14+d,14,8,-14,8]);
+  if(m){R(cd,-44,52+d,34,24);TC('U9',ox+(-27)*sc,oy+(58+d)*sc,C.dim)}
+  else if(v){P(C.redD,[-6,30,6,30,10,90,0,102,-10,90])}
+  else{R(cd,18,50+d,30,8,{w:1});P(C.blueD,[-48,46+d,-24,46+d,-24,62+d,-36,68+d,-48,62+d])}
+  P(ss,[-13,-14,13,-14,15,20+d*.5,0,28+d*.5,-15,20+d*.5]);
+  push(0,d*.7);
+  E(ss,-31,-34,6,10);E(ss,31,-34,6,10);
+  P(sk,[-29,-66,29,-66,31,-34,25,-10,11,4,-11,4,-25,-10,-31,-34]);
+  P(ss,[12,-60,28,-60,30,-34,24,-10,11,3,15,-20],{w:0});
+  if(m){ // stubble
+    P(ss,[-26,-14,-12,-17,12,-17,26,-14,11,3,-11,3],{w:0});
+    P(C.beanie,[-32,-58,-29,-86,-12,-98,14,-98,30,-85,33,-58]);R(C.beanieD,-35,-66,70,14);
+    for(let i=-26;i<30;i+=9)L(C.ink,[i,-64,i,-55],1);
+  }else if(v){
+    P(C.steelL,[-33,-44,-35,-66,-24,-82,10,-84,30,-74,34,-44,29,-60,8,-70,-18,-66,-28,-58]);
+  }else{
+    P(C.hair,[-31,-62,-26,-62,-28,-40,-32,-40],{w:1});P(C.hair,[31,-62,26,-62,28,-40,32,-40],{w:1});
+    P(C.uniD,[-32,-62,-30,-84,-14,-94,16,-94,31,-84,33,-62]);P(C.blueD,[-38,-60,-30,-68,30,-68,38,-60,28,-55,-28,-55]);
+    R(C.white,-9,-86,18,12,{w:1});
+  }
+  const b=-38;
+  if(m){
+    for(const s of[-1,1]){
+      if(o.closed)L(C.ink,[s*13-8,b,s*13,b+2,s*13+8,b],2);
+      else{E(C.eye,s*13,b,7,4);box(C.ink,ox+(s*13+(o.look||0))*sc-2,oy+b*sc-2,4,5);R(sk,s*13-8,b-6,16,4,{w:0});L(C.ink,[s*13-8,b-2,s*13+8,b-2],2)}
+      L(C.ink,[s*13-6,b+8,s*13,b+10,s*13+6,b+8],1);
+      L(C.hair,[s*13-s*8,b-9,s*13+s*8,b-(o.closed?7:8)],3);
+    }
+  }else if(v){ // only ever the light in the glasses
+    for(const s of[-1,1]){R(C.paper,s*14-10,b-8,20,15);L(C.white,[s*14-6,b+3,s*14+2,b-5],2)}L(C.ink,[-4,b,4,b],2);
+  }else for(const s of[-1,1]){ // the driver does not blink
+    E(C.eye,s*13,b,8,7);const g=o.look||0;box(C.ink,ox+(s*13+g)*sc-2,oy+b*sc-2,4,4);
+    L(C.hair,[s*13-7,b-13,s*13+7,b-13],2);L(ss,[s*13-6,b+11,s*13+6,b+11],1);
+  }
+  P(ss,[-2,-34,5,-20,-4,-20],{w:0});L(C.ink,[1,-34,6,-21,-2,-19],2);
+  if(talk)E(C.black,0,-8,7,4);else L(C.ink,[-8,-8,0,-7,8,-8],2);
+  pop();
+}
+// Standing figure, about 100 tall, origin at the feet.
+function figure(x,y,s,away){
+  push(x,y,s);
+  E(C.ink,0,0,24,4,{w:0});
+  R(C.uniD,-13,-44,11,43);R(C.uniD,2,-44,11,43);R(C.ink,-15,-4,13,5);R(C.ink,2,-4,13,5);
+  P(C.uni,[-16,-78,16,-78,19,-40,-19,-40]);R(C.uniD,-23,-77,8,36);R(C.uniD,15,-77,8,36);E(C.skinS,-19,-39,4,5);E(C.skinS,19,-39,4,5);
+  R(C.skinS,-4,-84,8,8,{w:0});E(away?C.hair:C.skin,0,-90,9,10);
+  P(C.uniD,[-10,-92,-9,-101,9,-101,10,-92]);
+  if(!away){L(C.ink,[-13,-92,13,-92],3);box(C.ink,ox-4*sc,oy-88*sc,2,2);box(C.ink,ox+4*sc,oy-88*sc,2,2)}
+  pop();
+}
+// The mail truck, face on. Units: about 200 wide, 232 tall, origin under the bumper.
+function mailTruck(x,y,s,o={}){
+  push(x,y,s);
+  const hz=o.hazard&&blink();
+  E(C.ink,0,-2,112,9,{w:0});
+  R(C.dark,-88,-34,26,34);R(C.dark,62,-34,26,34);
+  P(C.white,[-98,-44,-100,-222,-90,-232,90,-232,100,-222,98,-44]);
+  P(C.whiteS,[60,-231,90,-231,99,-222,97,-45,76,-45],{w:0});
+  R(C.blue,-97,-122,16,9,{w:0});R(C.blue,81,-122,16,9,{w:0});R(C.red,-97,-111,16,4,{w:0});R(C.red,81,-111,16,4,{w:0});
+  R(C.whiteS,-62,-230,124,20,{w:s>.5?2:1});if(o.no&&s>.6)TC(o.no,ox,oy-229*s,C.sky0);
+  P(o.cab?C.amberD:C.glass,[-80,-206,80,-206,84,-126,-84,-126]);
+  if(!o.cab)P(C.glass2,[-60,-204,-30,-204,-52,-128,-80,-128],{w:0,a:.6});
+  // empty seat, wheel on the right-hand side of the truck
+  P(C.dark,[-60,-128,-58,-168,-28,-168,-26,-128],{w:s>.5?2:1});L(C.ink,[-62,-128,-56,-144,-30,-144,-24,-128],2);
+  L(C.ink,[0,-206,0,-126],s>.6?3:2);
+  R(C.whiteD,-120,-186,14,34);R(C.whiteD,106,-186,14,34);L(C.ink,[-106,-172,-99,-168],2);L(C.ink,[106,-172,99,-168],2);
+  if(o.hood){
+    P(C.black,[-80,-124,80,-124,88,-78,-88,-78]);
+    R(C.steelD,-46,-104,82,24);R(C.rust,-34,-112,52,14);
+    P(C.whiteD,[-82,-124,82,-124,88,-190,-88,-190]);P(C.steelD,[-68,-130,68,-130,73,-182,-73,-182]);L(C.ink,[-64,-122,-58,-184],2);
+  }else{P(C.white,[-80,-124,80,-124,88,-78,-88,-78]);L(C.whiteD,[-40,-120,-44,-82],2);L(C.whiteD,[40,-120,44,-82],2)}
+  R(C.whiteS,-92,-78,184,40);R(C.dark2,-42,-72,84,26);for(let i=-34;i<40;i+=12)L(C.steelD,[i,-70,i,-48],s>.5?2:1);
+  for(const d of[-1,1]){E(o.lights?C.yellow:C.steelL,d*62,-59,13,13);if(!o.lights)E(C.whiteD,d*62,-59,7,7,{w:0});R(hz?C.amber:C.amberD,d*83-6,-70,12,22)}
+  R(C.steelD,-98,-40,196,16);R(C.paper,-24,-38,48,13,{w:1});
+  pop();
+  if(hz)for(const d of[-1,1])glow(C.amber,x+d*83*s,y-59*s,54*s,54*s,.45);
+  if(o.lights)for(const d of[-1,1])glow(C.yellow,x+d*62*s,y-59*s,80*s,70*s,.6);
+}
+function dialog(){
+  if(!D)return;
+  D.n=Math.min(D.text.length,D.n);
+  const y=306;box(C.ink,0,y,W,H-y);L(C.dim,[0,y,W,y],2);
+  if(D.who){T(D.who,14,y+10,C.amber)}
+  let left=Math.floor(D.n);const c=D.who?C.text:C.dim;
+  D.lines.forEach((l,i)=>{T(l,14,y+(D.who?30:20)+i*17,c,1,left);left-=l.length+1;if(left<0)left=0});
+  if(D.n>=D.text.length&&(now%1)<.6)P(C.amber,[W-20,H-16,W-10,H-16,W-15,H-9],{w:0,j:0});
+}
+
+// ---------------------------------------------------------------- 5b garage HUD
+const clock=m=>{const h=Math.floor(m/60)%24;return((h+11)%12+1)+':'+String(m%60).padStart(2,'0')+(h<12?' AM':' PM')};
+const row=(i,y,text,act,o={})=>({x:8,y,w:304,h:27,row:true,key:String(i),label:text,text:i+'  '+text,act,...o});
+const backTo=(v,step=false)=>({x:4,y:366,w:74,h:32,label:'Back',back:true,bar:'< BACK',act:()=>go(v,step)});
+// The manual and the work order can be opened from anywhere in the building.
+const paper=()=>[{x:82,y:366,w:72,h:32,label:'Service manual',bar:'MANUAL',act:()=>{A.from=here();return go('manual',false)}},
+  {x:158,y:366,w:64,h:32,label:'Work order',bar:'ORDER',act:()=>{A.from=here();return go('order',false)}}];
+const here=()=>Object.keys(VIEWS).find(k=>VIEWS[k]===view);
+function hud(){
+  const s=spots(),mx=W-24,my=9;box(C.ink,mx-4,my-3,24,19);
+  P(C.dim,[mx,my+4,mx+4,my+4,mx+9,my,mx+9,my+12,mx+4,my+8,mx,my+8],{w:0,j:0});
+  if(S$.muted)L(C.red,[mx+11,my+2,mx+17,my+10],2,0);else{L(C.dim,[mx+12,my+3,mx+12,my+9],1,0);L(C.dim,[mx+15,my+1,mx+15,my+11],1,0)}
+  if(D||K||busy)return;
+  if(s.some(q=>q.bar)){box(C.ink,0,362,W,38);T(clock(S.min),W-74,376,S.min>=300?C.red:C.dim)}
+  s.forEach((q,i)=>{
+    const on=i===sel;
+    if(q.row){box(on?C.blueD:C.ink,q.x,q.y,q.w,q.h);if(on)box(C.amber,q.x,q.y,3,q.h);
+      T(q.text,q.mid?q.x+(q.w-q.text.length*8)/2:q.x+9,q.y+(q.h-13)/2,q.done&&!on?C.dim:C.text);return}
+    if(q.bar){box(on?C.blueD:C.dark2,q.x,q.y,q.w,q.h);T(q.bar,q.x+(q.w-q.bar.length*8)/2,q.y+10,on?C.text:C.steelL);return}
+    const c=on?C.amber:C.dim,t=on?9:5,p=on&&!calm.matches?Math.round(Math.sin(now*6)):0,x0=q.x-p,y0=q.y-p,x1=q.x+q.w+p,y1=q.y+q.h+p;
+    for(const[x,y,a,b]of[[x0,y0,1,1],[x1,y0,-1,1],[x0,y1,1,-1],[x1,y1,-1,-1]])for(const[k,d]of[[C.ink,1],[c,0]]){
+      box(k,Math.min(x,x+a*t)+d,y+d-1,t,2);box(k,x+d-1,Math.min(y,y+b*t)+d,2,t)}
+  });
+  const cur=s[sel];
+  if(cur&&!cur.row&&!cur.bar){const l=cur.label,w=l.length*8+16;box(C.ink,W-w-4,336,w,24);T(l,W-w+4,342,C.amber)}
+}
+
+// ---------------------------------------------------------------- 6a the truck, as a machine
+// 2.5L four, throttle body injection, one injector. The scan tool only ever
+// reports what the sensors and computer really see. Every fault below makes the
+// engine run rich, and each one leaves different evidence.
+const PARTS={
+  inj:{name:'INJECTOR',where:'throttle'},reg:{name:'PRESSURE REGULATOR',where:'fuel'},
+  ect:{name:'COOLANT SENSOR',where:'coolant'},purge:{name:'PURGE VALVE',where:'canister'},o2:{name:'OXYGEN SENSOR',where:'exhaust'}
+};
+const FAULTS=['inj','reg','purge','ect'];
+const fault=()=>S.fixed?null:S.fault;
+function scanData(){
+  const f=fault(),w=(a,r)=>a+Math.sin(now*r)*.5+Math.sin(now*r*2.7+1)*.5;
+  const rich=!!f,cold=f==='ect';
+  const o2=!rich?465+Math.sin(now*3.4)*320:cold?905+w(0,2)*12:({inj:848,reg:862,purge:804}[f]+w(0,2)*22);
+  const trim=!rich||cold?128:{inj:108,reg:110,purge:114}[f];
+  return{rpm:Math.round(750+w(0,1.7)*14),ect:cold?-12:197,iat:61,map:36,air:(5.1+w(0,1.3)*.1).toFixed(1),tps:'0.54',spark:14,
+    o2:Math.round(o2),int:Math.round(trim+(rich?0:w(0,3)*2)),blm:trim,loop:cold?'OPEN':'CLOSED',code:!rich?null:cold?15:45};
+}
+const note=t=>{const k=t.split(':')[0];S.log=S.log.filter(l=>l.split(':')[0]!==k);S.log.push(t);announce(t)};
+async function spend(m){
+  A.spend=m;await tween('fade',1,.35);await wait(.75);S.min+=m;S.away=true;A.spend=0;await tween('fade',0,.35);
+}
+async function late(){ // the shift ends at six whether the truck is finished or not
+  if(S.min<360||S.ending)return false;
+  S.ending='late';await say('SUPERVISOR',"It's six. Leave it.");resolveEnd();return true;
+}
+const TESTS={
+  throttle:{label:'UNPLUG INJECTOR, CRANK',min:10,async run(){A.test='throttle';sfx.crank();await wait(2.4,true);
+    const d=fault()==='inj';await say(null,d?'(Unplugged. It is still dripping fuel.)':'(Unplugged. Dry.)');note('INJECTOR UNPLUGGED: '+(d?'DRIPS':'DRY'))}},
+  fuel:{label:'HOOK UP PRESSURE GAUGE',min:12,async run(){A.test='fuel';A.psi=0;const p=fault()==='reg'?21:11;await tween('psi',p,1.6,true);await wait(.5,true);
+    await say(null,'(Fuel pressure: '+p+' PSI.)');note('FUEL PRESSURE: '+p+' PSI')}},
+  coolant:{label:'HEAT GUN ON THE HOUSING',min:5,async run(){A.test='coolant';sfx.beep();await wait(1.1,true);
+    await say(null,'(Housing: 196 degrees F.)');note('HOUSING TEMP: 196 F')}},
+  canister:{label:'CLAMP THE PURGE LINE',min:8,async run(){A.test='canister';sfx.tick();await wait(1.2,true);const d=fault()==='purge';
+    await say(null,d?'(O2 falls. It starts to switch.)':'(O2 does not change.)');note('PURGE CLAMPED: '+(d?'O2 RECOVERS':'NO CHANGE'))}},
+  exhaust:{label:'PULL A VACUUM HOSE',min:8,async run(){A.test='exhaust';sfx.hissy();await wait(1.2,true);
+    await say(null,'(More air. O2 drops to 110 mV.)');note('EXTRA AIR: O2 DROPS TO 110')}}
+};
+async function install(id){
+  if(S.hand!==id){await say('MECHANIC',S.hand?"Wrong part. I'm holding the "+PARTS[S.hand].name.toLowerCase()+'.':'I need the part first.');return}
+  sfx.ratchet();await spend(30);S.hand=null;S.used.push(id);S.running=false;S.verified=false;
+  if(id===S.fault&&!S.fixed){if(S.duds>0){S.duds--;S.badOnes++}else S.fixed=true}
+  note('REPLACED: '+S.used.map(k=>({inj:'INJ',reg:'REG',ect:'COOL',purge:'PURGE',o2:'O2'})[k]).join(' '));
+  await say(null,'('+PARTS[id].name[0]+PARTS[id].name.slice(1).toLowerCase()+' replaced. Verify it.)');
+}
+const spot=(where,ids)=>({
+  spots(){return[row(1,266,TESTS[where].label+' '+TESTS[where].min+'M',async()=>{await spend(TESTS[where].min);await TESTS[where].run();await late()}),
+    ...ids.map((id,i)=>row(i+2,296+i*30,'REPLACE '+PARTS[id].name+' 30M',async()=>{A.test=null;await install(id);await late()},{done:S.hand!==id})),
+    backTo('engine'),...paper()]},
+  enter(){A.test=null;amb({hum:.05})}
+});
+
+// ---------------------------------------------------------------- 6b views
+const DQ=[
+  ['When do you smell it?',["When I'm driving.",'Also at home.']],
+  ['Does it run all right?',['Runs great.','It drinks a lot.']],
+  ['Who worked on it last?',['You did.','You said it was fixed.']],
+  ['Is the check engine light on?',['Since I got it.','I thought that was the engine saying it was there.']],
+  ['Did you write "Thanks for all you do"?',['No.','I thought you did.']]
+];
+const SIGN=[0,8,5,-6,9,7,14,-9,18,6,23,-2,28,5,34,-7,40,4,58,1]; // your signature
+const signature=(x,y,c=C.paperInk,k=1)=>L(c,SIGN.map((v,i)=>i%2?y+v*k:x+v*k),2,.3);
+// Where the driver is standing. Only ever changes while you are in another view.
+const POST=[[46,236,.6],[72,262,.82],[96,304,1.12],[272,392,2.1]];
+const LCD=hex('#0c1a14'),LCDT=hex('#8fd6a0'),LCDD=hex('#47735a');
+
+const VIEWS={
+  title:{title:'Dead Letter Office. Vehicle maintenance.',spots:()=>[{x:60,y:300,w:200,h:44,row:true,mid:true,label:'Clock in',text:'CLOCK IN',act:()=>resolveEnd()}],draw(){
+    sky([C.sky0,C.sky1,C.sky2],0,230);stars(0,0,160);
+    P(C.hill2,[-5,214,60,200,140,212,230,196,325,212,325,250,-5,250],{w:1});box(C.road,0,244,W,H);
+    P(C.whiteD,[24,150,296,150,296,262,24,262]);R(C.steelD,18,140,284,14);
+    for(let i=0;i<3;i++){R(i===1?C.amberD:C.dark2,40+i*84,176,66,86);if(i!==1)for(let k=0;k<5;k++)L(C.ink,[42+i*84,190+k*15,104+i*84,190+k*15],1)}
+    mailTruck(157,262,.27,{});glow(C.amber,157,264,100,40,.35);
+    TC('VEHICLE MAINTENANCE',160,158,C.sky0);TC('DEAD LETTER',160,36,C.text,3,C.redD);TC('OFFICE',160,78,C.text,3,C.redD);TC('SMELLS GASOLINE',160,122,C.dim);
+  }},
+
+  punch:{title:'The time clock',spots(){return A.punch?[]:[{x:206,y:214,w:98,h:120,label:'Swipe your card',act:async()=>{
+      await tween('card',1,.45);sfx.beep();A.punch=1;await wait(.5);await tween('card',0,.4);await wait(1,true);resolveEnd()}}]},draw(){
+    clear(C.steelD);for(let i=0;i<9;i++)for(let k=0;k<6;k++)R(C.whiteD,(k-.5)*62+(i%2)*31-20,i*46,60,44,{w:1});
+    R(C.dark2,30,50,212,250);R(C.dark,40,66,162,82);box(LCD,48,74,146,66);
+    if(!A.punch){TC(clock(S.min),121,82,LCDT,2);TC('SWIPE CARD',121,116,LCDD)}
+    else if(S.over){TC('ERROR',121,82,LCDT,2);TC('NOT CLOCKED IN',121,116,LCDT)}
+    else{TC('ALREADY IN',121,82,LCDT);TC('SINCE 10:00 PM',121,98,LCDT);TC('HAVE A GOOD NIGHT',121,120,LCDD)}
+    for(let i=0;i<12;i++)R(C.steel,72+(i%3)*28,164+Math.floor(i/3)*28,22,20,{w:1});
+    R(C.black,212,62,16,238);R(C.ink,216,60,8,242,{w:0});
+    const y=214-Math.sin(A.card*Math.PI)*130,x=206-Math.min(1,A.card*3)*40*(A.card>0&&A.card<1?1:0);
+    push(x,y);R(C.paper,0,0,98,120);R(C.blue,0,0,98,20,{w:1});T('U.S.P.S.',ox+18,oy+4,C.paper);pop();
+    push(x,y);T('UNIT 9',ox+10,oy+26,C.paperInk);R(C.sky2,12,46,32,38,{w:1});P(C.beanie,[17,56,28,48,39,56]);R(C.skin2,19,57,18,16,{w:1});signature(20,102);pop();
+  }},
+
+  office:{title:'The supervisor',
+    enter(){amb({hum:.05})},
+    spots(){const ask=(i,y,q,k,a)=>row(i,y,q,async()=>{await say('MECHANIC',q);for(const l of a())await say('SUPERVISOR',l);S.asked[k]=1},{done:S.asked[k]});
+      return[ask(1,238,'The truck number is wrong.','no',()=>S.swap?['You said 4301727.','So I changed it.']:["It's one digit.","It's fine."]),
+        ask(2,268,'Who else is on tonight?','who',()=>['You.',"We're understaffed."]),
+        ask(3,298,'Are there any better parts?','parts',()=>['Those were the lowest bid.','There was one bid.']),
+        row(4,328,'CLOSE THE WORK ORDER',async()=>{
+          if(!S.used.length&&!S.sure){S.sure=1;await say('SUPERVISOR',"You didn't change anything.");await say('SUPERVISOR',"I don't mind.");return}
+          if(S.used.length&&!S.verified&&!S.sure){S.sure=1;await say('SUPERVISOR',"You didn't verify it.");await say('SUPERVISOR',"I don't mind.");return}
+          await go('close',false)}),
+        backTo('bay'),...paper()]},
+    draw(){
+      clear(C.steelD);R(C.dark2,-5,-5,330,40);P(C.paperS,[24,40,296,40,296,300,24,300]);
+      for(let i=0;i<5;i++)R(C.paper,40+i*46,54+h1(i+3)*8,34,26,{w:1}); // schedule: every slot is the same name
+      for(let i=0;i<5;i++)signature(43+i*46,66+h1(i+3)*8,C.paperInk,.45);
+      push(160,178,1.05);bust('SUPERVISOR',{talk:D&&D.who==='SUPERVISOR'&&D.n<D.text.length});pop();
+      L(C.ink,[24,40,296,40,296,300,24,300,24,40],5);P(C.white,[60,42,96,42,40,230,26,230],{w:0,a:.12});
+      R(C.brown,-5,226,330,22);if(!busy&&!D)box(C.black,0,234,W,H);
+    }},
+
+  order:{title:'The work order',spots:()=>[{...backTo(A.from||'bay'),bar:'< BACK'}],draw(){
+    clear(C.dark);R(C.brown,10,14,300,344);R(C.paper,20,34,280,318);R(C.steelL,124,8,72,22);
+    TC('WORK ORDER',160,40,C.paperInk,2);
+    T('TRUCK   '+(S.swap?'4301727':'4301728'),32,74,C.paperInk);T('CONCERN',32,92,C.brownD);
+    L(C.paperS,[30,90,290,89],1,.4);
+    wrap('Carrier smells gasoline while driving Thanks for all you do!!!',31).forEach((l,i)=>T(l,40,108+i*16,C.paperInk));
+    L(C.paperS,[30,160,290,159],1,.4);T('FOUND SO FAR',32,165,C.brownD);
+    if(!S.log.length)T('NOTHING',40,184,C.brownD);
+    S.log.slice(-8).forEach((l,i)=>T(l.slice(0,32),36,184+i*17,C.paperInk));
+    if(S.hand)T('IN HAND: '+PARTS[S.hand].name,32,332,C.redD);
+  }},
+
+  manual:{title:'The service manual',spots(){const n=MANUAL.length;return[{...backTo(A.from||'bay')},
+      {x:82,y:366,w:72,h:32,label:'Previous page',bar:'< PREV',act:()=>{A.page=(A.page+n-1)%n;sfx.paper();announce(MANUAL[A.page].join(' '))}},
+      {x:158,y:366,w:64,h:32,label:'Next page',bar:'NEXT >',act:()=>{A.page=(A.page+1)%n;sfx.paper();announce(MANUAL[A.page].join(' '))}}]},
+    draw(){clear(C.dark2);R(C.redD,6,12,308,344);R(C.paper,14,18,292,330);L(C.paperS,[20,18,20,346],2);
+      const p=MANUAL[A.page];T(p[0],30,30,C.redD);L(C.paperInk,[28,47,294,46],2);let y=58;
+      for(const para of p.slice(1)){for(const l of wrap(para,32)){T(l,32,y,C.paperInk);y+=15}y+=8}
+      T((A.page+1)+' OF '+MANUAL.length,32,328,C.paperS);
+      if(A.page===MANUAL.length-1)signature(216,326,C.blueD);
+    }},
+
+  bay:{title:'The garage',
+    enter(){ // nothing here moves while you can see it
+      if(S.away){S.away=false;S.visits++;
+        const was=S.post;S.post=Math.min(4,[0,0,1,1,2,2,3,4][Math.min(7,S.visits)]);S.still=S.post!==was;
+        if(S.used.length&&!S.swap)S.swap=true;
+        if(S.visits===4||S.post===4&&was!==4)S.hood=false;
+      }
+      amb({hum:S.still?0:.07,wind:S.still?0:.05}); // when something has changed, the lights stop humming
+    },
+    spots(){const f=POST[S.post],d=f?{x:Math.max(2,f[0]-26*f[2]),y:f[1]-102*f[2],w:52*f[2],h:Math.min(102*f[2],354-f[1]+102*f[2])}:{x:98,y:152,w:60,h:52};
+      return[{x:106,y:206,w:112,h:86,label:S.hood?'Look at the engine':'Open the hood',act:async()=>{if(!S.hood){sfx.creak();S.hood=true;await wait(.7)}await go('engine')}},
+        {...d,label:'Talk to the driver',act:()=>go('talk')},
+        {x:242,y:140,w:74,h:112,label:'Parts shelf',act:()=>go('shelf')},
+        {x:236,y:50,w:78,h:66,label:'Supervisor',act:()=>go('office')},
+        {x:8,y:300,w:84,h:56,label:'Scan tool',act:async()=>{if(!S.scanned){await say(null,'(Plugging in.)');await spend(5);S.scanned=true}await go('scan',false);await late()}},
+        ...paper()]},
+    draw(){
+      clear(C.steelD);for(let i=0;i<6;i++)L(C.dark2,[0,20+i*36,W,20+i*36],1);
+      R(C.dark2,-5,-5,330,18);
+      const o=clip;clip=[10,86,84,236];sky([C.sky0,C.sky1,C.sky2],86,200);stars(0,86,170);box(C.road,0,200,90,40);clip=o;
+      L(C.ink,[10,238,10,86,84,86,84,238],4);
+      P(C.steel,[-5,234,325,234,325,405,-5,405]);for(const x of[70,250])L(C.yellowD,[x,236,x+(x-160)*.9,400],3);
+      E(C.steelD,150,340,60,12,{w:0});
+      // supervisor's window
+      R(C.paperS,240,54,70,56);{const c=clip;clip=[241,55,310,110];push(276,92,.36);bust('SUPERVISOR');pop();clip=c}box(C.steelD,241,111,72,12);L(C.ink,[240,54,310,54,310,110,240,110,240,54],3);
+      // time clock
+      R(C.dark2,100,60,60,28);box(LCD,104,64,52,20);T(clock(S.min).slice(0,-3).padStart(5),108,68,LCDT);
+      // shelf
+      R(C.dark,246,142,66,118);for(let k=0;k<3;k++){R(C.brown,244,172+k*36,70,6,{w:1});for(let i=0;i<4;i++)if(h1(k*9+i)>.25)R(i%2?C.paperS:C.brownD,249+i*15,158+k*36+h1(i+k)*4,12,14-h1(i+k)*4,{w:1})}
+      const p=S.post,fig=()=>{const f=POST[p];if(f)figure(f[0],f[1],f[2],false)};
+      if(p<2)fig();
+      mailTruck(162,302,.72,{hood:S.hood,no:S.swap?'4301728':'4301727',cab:false});
+      if(p===4){const c=clip;clip=[100,152,222,S.hood?165:210];push(134,186,.3);bust('DRIVER');pop();clip=c}
+      for(const x of[100,226])R(C.white,x-34,14,68,6,{w:1});glow(C.white,162,150,170,190,.09);
+      if(p===2)fig();
+      // scan tool on its cart
+      R(C.red,12,322,78,60);R(C.redD,12,346,78,6,{w:1});R(C.dark2,26,300,46,26);box(LCD,31,304,36,14);for(let i=0;i<3;i++)box(LCDT,33,306+i*4,14+h1(i+Math.floor(now*3))*16,1);
+      if(p===3)fig();
+    }},
+
+  talk:{title:'The driver',
+    enter(){amb({hum:.03})},
+    async arrive(){
+      if(S.post>=3&&!S.close){S.close=1;await run(async()=>{await say('MECHANIC','You were by the door.');await say('DRIVER',S.post===4?"I'm in my truck.":"I haven't moved.")})}
+      else if(!S.met){S.met=1;await run(async()=>{await say('DRIVER','I smell gasoline when I drive.');await say('DRIVER',"Is that bad? I don't know anything about it.")})}
+    },
+    spots:()=>[...DQ.map((q,i)=>row(i+1,214+i*29,q[0].length>33?'Did you write the thank-you?':q[0],async()=>{await say('MECHANIC',q[0]);for(const l of q[1])await say('DRIVER',l);S.asked['d'+i]=1},{done:S.asked['d'+i]})),backTo('bay'),...paper()],
+    draw(){
+      const close=S.post>=3?.22:0,lift=busy||D?0:-30;clear(C.steelD);
+      if(S.post===0){sky([C.sky0,C.sky1,C.sky2],0,260);stars(0,0,170);box(C.road,0,250,W,H);R(C.ink,-5,-5,24,410);R(C.steelD,300,-5,30,410)}
+      else if(S.post===4){R(C.white,-5,-5,330,40);P(C.dark,[14,34,306,34,320,330,0,330]);R(C.dark2,60,120,200,220)}
+      else{for(let i=0;i<8;i++)L(C.dark2,[0,20+i*40,W,20+i*40],1);mailTruck(20,300,1.05,{hood:S.hood,no:S.swap?'4301728':'4301727'})}
+      push(172,184+lift+close*40,1.38+close);bust('DRIVER',{talk:D&&D.who==='DRIVER'&&D.n<D.text.length,look:0});pop();
+      if(!busy&&!D)box(C.black,0,210,W,H);
+    }},
+
+  shelf:{title:'The parts shelf',
+    enter(){amb({hum:.06})},
+    spots:()=>[...Object.keys(PARTS).map((id,i)=>row(i+1,206+i*29,(S.hand===id?'PUT BACK ':'TAKE ')+PARTS[id].name+(S.hand===id?'':'  ('+S.stock[id]+')'),async()=>{
+        if(S.hand===id){S.stock[id]++;S.hand=null;sfx.tick();return}
+        if(!S.stock[id]){await say(null,'(Out of stock.)');return}
+        if(S.hand)S.stock[S.hand]++;S.stock[id]--;S.hand=id;sfx.paper();
+        if(!S.dudNote&&S.used.length){S.dudNote=1;await say(null,'(Written on the shelf: FIRST ONE IS USUALLY BAD.)')}
+      },{done:!S.stock[id]&&S.hand!==id})),backTo('bay'),...paper()],
+    draw(){
+      clear(C.dark);R(C.brownD,-5,-5,330,220);for(let k=0;k<2;k++){R(C.dark,10,20+k*92,300,80);R(C.brown,4,96+k*92,312,10)}
+      Object.keys(PARTS).forEach((id,i)=>{for(let n=0;n<S.stock[id];n++){const x=20+(i%3)*98+n*7,y=48+Math.floor(i/3)*92-n*6;R(n?C.paperS:C.brown,x,y,74,48);if(n===S.stock[id]-1){R(C.paper,x+6,y+10,60,18,{w:1});T({inj:'INJECT',reg:'REGULR',ect:'COOLNT',purge:'PURGE',o2:'OXYGEN'}[id],x+11,y+12,C.paperInk);T('LOW BID',x+9,y+31,C.redD)}}});
+      R(C.paper,216,136,84,40,{w:1});T('BRAKE',238,139,C.paperInk);T('DRUMS: NO',222,155,C.red);
+      box(C.black,0,202,W,H);
+    }},
+
+  engine:{title:'The engine',
+    enter(){amb({hum:.05})},
+    spots:()=>[
+      {x:114,y:112,w:92,h:84,label:'Throttle body',act:()=>go('throttle',false)},
+      {x:220,y:104,w:68,h:76,label:'Fuel line',act:()=>go('fuel',false)},
+      {x:122,y:222,w:78,h:54,label:'Coolant sensor',act:()=>go('coolant',false)},
+      {x:20,y:196,w:72,h:98,label:'Vapor canister',act:()=>go('canister',false)},
+      {x:216,y:226,w:80,h:78,label:'Exhaust',act:()=>go('exhaust',false)},
+      {x:20,y:88,w:78,h:84,label:'Air cleaner lid',act:()=>go('lid',false)},
+      backTo('bay',true),...paper()],
+    draw(){
+      clear(C.black);P(C.dark2,[-5,-5,325,-5,325,58,286,70,34,70,-5,58]);
+      R(C.steelL,104,36,112,24);TC(S.swap?'4301728':'4301727',160,41,C.paperInk);
+      P(C.whiteD,[-5,-5,14,40,8,330,-5,405]);P(C.whiteD,[325,-5,306,40,312,330,325,405]);P(C.dark,[18,74,302,74,312,360,8,360]);
+      // block, valve cover, intake
+      P(C.steelD,[100,96,232,96,240,340,92,340]);P(C.rust,[206,92,240,92,250,300,212,300]);for(let i=0;i<6;i++)L(C.redD,[210,110+i*32,246,110+i*32],3);
+      P(C.steel,[104,104,204,104,206,204,102,204]);
+      lidArt(58,130,36,false);
+      throttleArt(160,152,34);
+      L(C.ink,[292,84,262,120,250,150,196,150],8);L(C.brass,[292,84,262,120,250,150,196,150],4);R(C.brass,246,128,16,22);
+      L(C.ink,[128,250,60,300,30,350],16);L(C.dark2,[128,250,60,300,30,350],12);P(C.steelL,[130,232,190,232,196,268,126,268]);R(C.brass,150,238,12,16);R(C.dark,146,226,20,14);
+      R(C.black,34,210,46,74);E(C.dark2,57,210,23,9);L(C.ink,[57,204,80,184,118,176],7);L(C.steelD,[57,204,80,184,118,176],3);
+      P(C.rust,[222,250,292,240,304,300,232,312]);for(let i=0;i<3;i++)L(C.redD,[232+i*20,250,238+i*20,306],3);R(C.steelL,250,232,12,22);L(C.black,[256,232,270,212,298,206],3);
+      L(C.ink,[110,350,160,306,214,350],7);E(C.dark,160,340,32,30);E(C.steel,160,340,12,12);
+      glow(C.white,160,170,170,150,.08);
+    }},
+
+  lid:{title:'The air cleaner lid',spots:()=>[backTo('engine'),...paper()],
+    async arrive(){if(S.used.length&&!S.mine){S.mine=1;await run(async()=>{await wait(2.2,true);await say('MECHANIC',"That's my signature.")})}},
+    draw(){clear(C.dark);lidArt(160,186,150,true);
+      const w=(s,x,y,c)=>T(s,x,y,c,1,99,C.ink);
+      w('R.T. 3/94',96,76,C.white);w('2ND ENGINE',88,92,C.white);
+      w('J. 11/02  3RD ENGINE',62,122,C.yellow);w('STILL SMELLS',84,138,C.yellow);
+      w('D.W. 6/15 NOT THE TANK',70,218,C.steelL);w('ASKED ABOUT IT. THANKED ME.',54,234,C.steelL);
+      if(S.used.length){w('TOMORROW',128,258,C.red);w('REPLACED IT AGAIN',92,273,C.red);signature(138,297,C.red,.8)}
+    }},
+
+  throttle:{title:'The throttle body',...spot('throttle',['inj']),draw(){
+    clear(C.dark);P(C.steelD,[-5,40,325,30,325,300,-5,300]);throttleArt(160,140,104);
+    const un=A.test==='throttle';L(C.ink,un?[210,40,246,30,300,60]:[160,96,216,60,300,60],7);L(C.steelL,un?[210,40,246,30,300,60]:[160,96,216,60,300,60],3);R(C.black,(un?196:146),un?30:82,28,20);
+    if(un&&fault()==='inj')for(let i=0;i<3;i++){const t=(now*1.1+i/3)%1;E(C.amber,160+(i-1)*5,160+t*62,3,4+t*2,{w:1})}
+  }},
+  fuel:{title:'The fuel line',...spot('fuel',['reg']),draw(){
+    clear(C.dark);L(C.ink,[-10,210,120,200,200,210,330,190],26);L(C.brass,[-10,210,120,200,200,210,330,190],20);R(C.brassD,136,184,48,44);
+    if(A.test==='fuel'){L(C.black,[160,190,160,150],9);E(C.steelD,160,100,78,78);E(C.paper,160,100,68,68);
+      for(let i=0;i<=6;i++){const a=-3.93+i*.785;L(C.paperInk,[160+Math.cos(a)*54,100+Math.sin(a)*54,160+Math.cos(a)*64,100+Math.sin(a)*64],2,.3);TC(String(i*5),160+Math.cos(a)*42,94+Math.sin(a)*42,C.paperInk)}
+      const a=-3.93+A.psi/30*4.71;L(C.red,[160,100,160+Math.cos(a)*52,100+Math.sin(a)*52],3,.3);E(C.ink,160,100,5,5);TC('PSI',160,130,C.paperInk)}
+    else{R(C.steelL,146,166,28,22);TC('TEST PORT',160,140,C.dim)}
+  }},
+  coolant:{title:'The coolant sensor',...spot('coolant',['ect']),draw(){
+    clear(C.dark);P(C.steelL,[60,120,250,110,272,262,46,270]);P(C.steel,[200,113,250,110,272,262,214,264],{w:0});for(const x of[84,236])E(C.steelD,x,232,12,12);
+    R(C.brass,136,92,44,52);R(C.black,128,52,60,44);L(C.ink,[158,54,170,20,260,-6],8);L(C.yellow,[154,54,166,20,256,-6],2);L(C.steelL,[162,54,174,20,264,-6],2);
+    if(A.test==='coolant'){box(C.red,205,186,4,4);glow(C.red,207,188,18,18,.5);P(C.dark2,[214,190,300,170,320,214,236,236]);R(LCD,238,188,64,28);T('196 F',250,196,LCDT)}
+  }},
+  canister:{title:'The vapor canister',...spot('canister',['purge']),draw(){
+    clear(C.dark);R(C.black,86,96,130,180);E(C.dark2,151,96,65,24);R(C.steelD,132,60,40,32);TC('VAPOR',151,170,C.dim);
+    L(C.ink,[170,72,230,60,260,20,340,10],18);L(C.dark2,[170,72,230,60,260,20,340,10],12);
+    if(A.test==='canister'){P(C.red,[224,20,240,14,262,84,248,90]);P(C.redD,[250,8,264,14,240,92,226,86])}
+  }},
+  exhaust:{title:'The exhaust',...spot('exhaust',['o2']),draw(){
+    clear(C.dark);P(C.rust,[-5,130,325,100,325,240,-5,270]);for(let i=0;i<7;i++)L(C.redD,[i*50,132-i*4,i*50+8,264-i*4],4);
+    R(C.steelL,140,72,34,56);R(C.steelD,132,116,50,16);L(C.ink,[157,74,170,36,340,20],8);L(C.dark2,[157,74,170,36,340,20],4);
+    if(A.test==='exhaust'){L(C.ink,[20,60,70,50,96,84],12);L(C.dark2,[20,60,70,50,96,84],8);for(let i=0;i<4;i++)L(C.whiteS,[100+i*5,92-i*7,116+i*6+Math.sin(now*20+i)*3,88-i*9],1)}
+  }},
+
+  scan:{title:'The scan tool',
+    enter(){amb({motor:S.running?.09:0,hum:.03})},
+    spots:()=>[row(1,328,S.running?'ROAD TEST AND VERIFY 15M':'START IT, ROAD TEST, VERIFY 15M',async()=>{
+        sfx.starter();await spend(15);S.running=true;amb({motor:.09,hum:.03});const d=scanData();
+        if(d.code){S.verified=false;note('ROAD TEST: CODE '+d.code+' CAME BACK');await say(null,'(Code '+d.code+' came back.'+(S.used.length?' Wrong part, or a bad one.)':')'))}
+        else{S.verified=true;note('ROAD TEST: NO CODES');await say(null,'(No codes. No smell.)')}
+        await late()}),
+      backTo('bay'),...paper()],
+    draw(){
+      clear(C.redD);R(C.dark2,14,8,292,310);box(LCD,28,22,264,246);L(C.ink,[28,22,292,22,292,268,28,268,28,22],3);
+      for(let i=0;i<5;i++)R(i===4?C.green:C.steelD,40+i*50,280,36,24,{w:1});
+      if(!S.running){TC('ENGINE OFF',160,120,LCDT,2);TC('RUN IT TO VERIFY THE REPAIR',160,156,LCDD);return}
+      const d=scanData();
+      [['ENGINE SPEED',d.rpm+' RPM'],['COOLANT TEMP',d.ect+' F'],['INTAKE AIR TEMP',d.iat+' F'],['MANIFOLD PRES',d.map+' KPA'],['AIR FLOW',d.air+' G/S'],['THROTTLE',d.tps+' V'],['SPARK ADVANCE',d.spark+' DEG'],
+       ['FUEL LOOP',d.loop],['INTEGRATOR',d.int],['BLOCK LEARN',d.blm],['O2 SENSOR',d.o2+' MV']].forEach(([a,b],i)=>{b=String(b);T(a,36,28+i*14,LCDD);T(b,284-b.length*8,28+i*14,LCDT)});
+      box(LCDD,36,186,248,1);const t0=Math.floor(now*30),f=fault();
+      for(let x=0;x<248;x++){const t=(t0-248+x)/30,v=f?(f==='ect'?905:({inj:848,reg:862,purge:804})[f])+Math.sin(t*2)*16:465+Math.sin(t*3.4)*320;box(LCDT,36+x,240-v/1000*48,1,2);if(x%6===0)box(LCDD,36+x,240-.45*48,2,1)}
+      T(d.code?'CODE '+d.code+(d.code===45?'  EXHAUST RICH':'  COOLANT CIRCUIT'):'NO CODES',36,250,LCDT);
+    }},
+
+  close:{title:'Closing the work order',spots(){const f=async n=>{sfx.stamp();S.filed=n;await wait(.5);
+        const given=S.swap?'4301727':'4301728';
+        await say('SUPERVISOR',n===given?"That's the one.":"That's not the one I gave you.");if(n!==given)await say('SUPERVISOR','I like that one better.');
+        S.ending=S.verified?'verified':'closed';resolveEnd()};
+      return[row(1,290,'TRUCK 4301727',()=>f('4301727')),row(2,320,'TRUCK 4301728',()=>f('4301728')),backTo('office')]},
+    draw(){clear(C.brownD);R(C.paper,20,20,280,262);TC('WORK ORDER',160,32,C.paperInk,2);TC('WHICH TRUCK DID YOU FIX?',160,76,C.paperInk);
+      wrap('CONCERN: Carrier smells gasoline while driving Thanks for all you do!!!',32).forEach((l,i)=>T(l,32,108+i*17,C.brownD));
+      T('TRUCK',44,190,C.paperInk);T(S.filed||'_______',110,176,C.red,2);T('SIGNED',44,238,C.paperInk);signature(116,240,C.blueD,1.3)}},
+
+  sheet:{title:'The finished work order',spots:()=>[],draw(){
+    clear(C.brownD);R(C.paper,14,14,292,372);TC('SHIFT RECORD',160,26,C.paperInk,2);L(C.paperInk,[28,58,292,57],2);
+    const need=S.fault,t=S.min-120,ok=S.fixed;
+    const rows=[['TRUCK',S.filed||'NOT SAID'],['CONCERN','SMELLS GASOLINE'],['CAUSE',ok?PARTS[need].name:'NOT FOUND'],['PARTS USED',String(S.used.length)],['PARTS BAD',S.badOnes?S.badOnes+' (NEW)':'0'],
+      ['VERIFIED',S.verified?'YES':'NO'],['TIME',Math.floor(t/60)+':'+String(t%60).padStart(2,'0')+' OF 4:00'],['ADDRESSED',ok?'YES':'NO'],['MECHANIC','']];
+    rows.forEach(([a,b],i)=>{if(A.sheet>i){T(a,30,70+i*27,C.brownD);T(b,124,70+i*27,C.paperInk);if(i===8){signature(128,292,C.blueD);signature(206,292,C.blueD)}}});
+    if(A.sheet>9){R(null,86,328,150,32,{ink:C.red,w:3});TC('THANK YOU !!!',161,337,C.red)}
+  }}
+};
+VIEWS.after={title:'The garage',spots:()=>S.over?[{x:60,y:330,w:200,h:44,row:true,mid:true,label:'Next shift',text:'NEXT SHIFT',act:()=>resolveEnd()}]:[],draw(){VIEWS.bay.draw()}};
+
+const MANUAL=[
+  ['1. AIR AND FUEL','The computer aims for 14.7 to 1 by weight, air to fuel, at sea level.','O2 sensor above 450 mV: rich, too much fuel. Below 450: lean.','A warm healthy engine crosses 450 over and over. A line that stays high is always rich.'],
+  ['2. FUEL CORRECTION','Integrator and block learn show what the computer is doing about it.','128: no correction. Below 128: taking fuel away. Above 128: adding fuel.','Below 118 at idle: fuel is getting in that the computer did not ask for.'],
+  ['3. THROTTLE BODY','One injector sprays above the throttle plate. The computer opens it.','TEST: unplug it and crank. It should be dry. If it drips, it leaks inside.','Fuel pressure: 9 to 13 PSI. Higher than that: the regulator.'],
+  ['4. COOLANT SENSOR','A cold engine needs extra fuel. The computer only knows what the sensor says.','TEST: compare the scan tool to a heat gun. Within 10 degrees is good.','Reads cold on a warm engine: loop stays OPEN, runs rich, code 15.'],
+  ['5. FUEL VAPOR','The canister stores tank vapor. The purge valve lets the engine burn it. It is shut at idle.','TEST: clamp the purge line. If O2 recovers, the valve is stuck open.'],
+  ['6. OXYGEN SENSOR','Code 45: exhaust rich. This is a report from the sensor. It is not the sensor.','TEST: give it more air. If the reading drops, the sensor is good.'],
+  ['7. REPLACING PARTS','Change one thing. Road test. Look again.','If the code comes back, repeat the test. If it fails the same way, the new part is bad.','Do not worry about the smell. You get used to it.']
+];
+function lidArt(x,y,r,big){E(C.steelD,x,y,r,r*.96,{n:big?28:18});E(C.dark2,x,y,r*.92,r*.88,{w:big?2:1,n:big?28:18});E(C.steelD,x,y,r*.12,r*.12);
+  if(!big)for(let i=0;i<4;i++)L([C.white,C.yellow,C.steelL,S.used.length?C.red:C.dark2][i],[x-20,y-18+i*(i>1?13:9),x-4,y-20+i*(i>1?13:9),x+18,y-17+i*(i>1?13:9)],1)}
+function throttleArt(x,y,r){E(C.steelL,x,y,r*1.15,r,{n:24});E(C.steelD,x,y,r*.9,r*.76,{n:24});E(C.black,x,y+r*.1,r*.66,r*.52);
+  L(C.brass,[x-r*.6,y+r*.14,x+r*.6,y+r*.14],Math.max(2,r*.05|0));R(C.steel,x-r*.2,y-r*.62,r*.4,r*.62);R(C.brass,x-r*.12,y-r*.08,r*.24,r*.18);E(C.dark,x,y-r*.5,r*.14,r*.1)}
+
+// ---------------------------------------------------------------- 7 script
+let shift=0,lastFault=null;
+async function game(){
+  for(;;){
+    // #inj, #reg, #purge or #ect in the address picks the fault, for testing.
+    const want=location.hash.slice(1),pool=FAULTS.filter(f=>f!==lastFault);
+    reset();S.fault=FAULTS.includes(want)?want:pool[Math.floor(Math.random()*pool.length)];lastFault=S.fault;
+    S.duds=shift===0||Math.random()<.5?1:0;shift++;
+    D=K=null;sel=-1;view=VIEWS.title;amb({wind:.12,hum:.02});await tween('fade',0,.6);
+    await new Promise(r=>resolveEnd=r);busy++;
+    await tween('fade',1,.3);view=VIEWS.punch;amb({hum:.06});await tween('fade',0,.4);busy--;
+    await new Promise(r=>resolveEnd=r);busy++;
+    await tween('fade',1,.3);view=VIEWS.office;await tween('fade',0,.4);
+    await say('SUPERVISOR',"You're already here.");await say('MECHANIC','I just walked in.');
+    await say('SUPERVISOR',"Clock says ten. You've been working.");
+    await say('SUPERVISOR',"Here. You don't pick. I pick.");sfx.paper();A.from='bay';
+    await tween('fade',1,.2);view=VIEWS.order;await tween('fade',0,.25);await wait(5,true);busy--;
+    await go('bay');
+    await new Promise(r=>resolveEnd=r);busy++;
+    await tween('fade',1,.4);view=VIEWS.sheet;amb({hum:.03});await tween('fade',0,.4);
+    for(let i=1;i<=9;i++){A.sheet=i;sfx.tick();await wait(.4,true)}await wait(.5,true);A.sheet=10;sfx.stamp();
+    announce('Shift record. Cause: '+(S.fixed?PARTS[S.fault].name:'not found')+'. Addressed: '+(S.fixed?'yes':'no')+'.');await wait(9,true);
+    // clocking out
+    await tween('fade',1,.4);S.post=2;S.hood=false;view=VIEWS.after;amb({});await tween('fade',0,.6);await wait(.8,true);
+    if(S.fixed){await say('DRIVER',"I don't smell it anymore.");await say('DRIVER','I sort of miss it.')}
+    else{await say('DRIVER','I still smell it.');await say('DRIVER',"It's nice that somebody looked.")}
+    await say('SUPERVISOR',"There's another one. Same thing.");await say('MECHANIC',"I'm going home.");
+    await tween('fade',1,.4);S.over=1;A.punch=0;A.card=0;view=VIEWS.punch;amb({hum:.05});await tween('fade',0,.4);busy--;
+    await new Promise(r=>resolveEnd=r);busy++;
+    await wait(1.2,true);await say('SUPERVISOR','You never clocked in.');await say('SUPERVISOR','Go ahead and start.');
+    await tween('fade',1,.4);S.post=0;S.swap=!S.swap;view=VIEWS.after;amb({hum:.07,wind:.05});await tween('fade',0,.6);busy--;announce('Next shift');
+    await new Promise(r=>resolveEnd=r);await tween('fade',1,.5);
+  }
+}
+
+// ---------------------------------------------------------------- loop
+let last=0,lastDraw=-1;
+function frame(ms){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.1,(ms-last)/1000||0);last=ms;now+=dt;if(busy||D||K)quiet=now;
+  for(let i=tweens.length;i--;){const t=tweens[i],p=t.s?Math.min(1,(now-t.t0)/t.s):1;A[t.k]=t.from+(t.to-t.from)*(p<.5?2*p*p:1-2*(1-p)*(1-p));if(p>=1){A[t.k]=t.to;tweens.splice(i,1);t.r()}}
+  for(let i=waits.length;i--;)if(now>=waits[i].t){const w=waits[i];waits.splice(i,1);w.r()}
+  if(D&&D.n<D.text.length){const a=Math.floor(D.n);D.n=Math.min(D.text.length,D.n+dt*38);if(D.who&&Math.floor(D.n)>a&&Math.floor(D.n)%3===0&&D.text[Math.floor(D.n)-1]!==' ')sfx.voice(D.who)}
+  if(ms-lastDraw<30)return;lastDraw=ms;
+  boil=calm.matches?0:Math.floor(now*5)%3;seed=0;ox=oy=0;sc=1;clip=[0,0,W,H];stack.length=0;
+  if(view)view.draw();
+  if(!/order|manual|sheet|close|scan/.test(here()))vignette();
+  shade(C.black,A.fade);if(A.spend)TC(A.spend+' MINUTES',160,190,C.text);
+  seed=90000;hud();dialog();
+  cx2d.putImageData(img,0,0);
+}
+reset();game();requestAnimationFrame(frame);
+window.DLO={get view(){return here()},get spots(){return spots().map(({x,y,w,h,label})=>({x,y,w,h,label}))},
+  get busy(){return !!(busy||D||K)},get line(){return D?(D.who||'')+': '+D.text:''},get state(){return JSON.parse(JSON.stringify(S))}};
+</script>
+</body>
+</html>
