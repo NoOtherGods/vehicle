@@ -662,6 +662,7 @@ const XBPARTS={pad:xp('BRAKE PADS','PADS','front','PADS'),shoe:xp('BRAKE SHOES',
 const SPEC=[['FUEL AND SENSORS','Fuel pressure 9 to 13 PSI','Block learn 128, limits 108-160','Idle air 5 to 30 counts','Manifold, idle 30 to 40 KPA','Throttle, idle 0.45 to 0.60 V','O2 crosses 450 mV when warm','Computer ground under 0.10 V','Pump voltage within 1 V of battery'],
   ['ELECTRICAL','Load test over 9.6 V','Charging 13.8 to 14.7 V','AC at alternator under 0.40 V','Key off draw under 0.05 A','Ground drop, cranking under 0.50 V','Pickup coil 500 to 1500 ohms','Coil secondary 6000 to 30000 ohms','Module: test it hot, more than once'],
   ['THE METER','Amps go in line, engine off. Never across.','A cable can measure fine with nothing going through it.','Measure while it is working.','Tap the number to write it down.','One minute for everything you touch.'],
+  ['TAPED IN: THE METER','Volts: measured between two places. R.T.','12.6 is full. 12.0 is half. J.','Over 13.8 running, it is being fed. J.','Test a cable while it cranks. Under 0.50 V is good. D.W.','Ohms: only with it off. Near 0 is a good wire. OL is a broken one. R.T.','Amps: through the meter, not across the battery. R.T.'],
   ['BRAKES','Pads, discard 0.030 IN','Shoes, discard 0.030 IN','Drum 9.50 IN, discard 9.59 IN','Side to side, hot within 100 F','Wet linings are not reused']];
 const symptom=a=>h=>{for(const[k,t]of a)if(h(k))return t;return''};
 const xn=(id,o)=>({...NIGHTS[id],man:SPEC,parts:XPARTS,tests:XTESTS,areas:['engine','under','cab'],...o});
@@ -1046,7 +1047,7 @@ for(const w of['fuse','lamp','key'])VIEWS[w]=partView(w,'cab');
 for(const w of['front','rear'])VIEWS[w]=partView(w,'bay');
 const ENDS={stay:['COULD NOT DUPLICATE','You took the next one.'],die:['KEEPS DYING','You got as far as the gate.'],out:['DELIVERED','You took it out.']};
 const orderNo=()=>S.back?N().truck:S.swap?N().truck:N().order;
-const pages=()=>expert()?[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),['5. EVERYTHING ELSE','(These pages have been cut out.)',N().last]]:[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),[(N().man.length+1)+'. REPLACING PARTS','Change one thing. Test drive it. Look again.','If it comes back, repeat the test. If it fails the same way, the new part is bad.',N().last]];
+const pages=()=>expert()?[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),['6. EVERYTHING ELSE','(These pages have been cut out.)',N().last]]:[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),[(N().man.length+1)+'. REPLACING PARTS','Change one thing. Test drive it. Look again.','If it comes back, repeat the test. If it fails the same way, the new part is bad.',N().last]];
 function lidArt(x,y,r,big){E(C.steelD,x,y,r,r*.96,{n:big?28:18});E(C.dark2,x,y,r*.92,r*.88,{w:big?2:1,n:big?28:18});E(C.steelD,x,y,r*.12,r*.12)}
 function throttleArt(x,y,r){E(C.steelL,x,y,r*1.15,r,{n:24});E(C.steelD,x,y,r*.9,r*.76,{n:24});E(C.black,x,y+r*.1,r*.66,r*.52);L(C.brass,[x-r*.6,y+r*.14,x+r*.6,y+r*.14],2);R(C.steel,x-r*.2,y-r*.62,r*.4,r*.62)}
 
@@ -1078,7 +1079,7 @@ function reading(h=ailing){
 const drawNow=()=>{const h=q=>ailing(q)&&!(q==='diode'&&S.altOff);return reading(m0=>mtr().d===3?h(m0):ailing(m0))};
 const ghost=()=>now<(A.ghost||0)&&!mtr().red&&!mtr().blk; // nothing is hooked up
 const lcdNow=()=>ghost()?'0.03V':A.held&&now<A.heldT?A.held:drawNow();
-async function minute(n=1){S.min+=n;return late()}
+async function minute(n=1){if(lesson())return late();S.min+=n;return late()}
 async function popCheck(){const m=mtr(),a=m.red,b=m.blk;if(m.d!==3||!a||!b||a===b)return;
   if(series(a,b)?m.key!=='off':(HOTN[a]&&GND[b]||HOTN[b]&&GND[a])&&(a==='bpos'||b==='bpos'||a==='alt'||b==='alt'||m.key!=='off')){sfx.clunk();m.red=m.blk=null;S.pops=(S.pops||0)+1;await say(null,S.pops>1?'(Pop. The meter wants another fuse. 10 minutes.)':'(Pop. The meter wants a new fuse. 10 minutes.)');await minute(10)}}
 async function setKey(k){const m=mtr();if(k!=='off'&&k!=='on'){
@@ -1103,16 +1104,39 @@ function tickTools(){if(!expert())return;haunt();if(!S.m)return;const m=S.m; // 
 const ptBox=(id,v)=>{const p=PT[id][2][v];if(p)return{x:p[0]-14,y:p[1]-13,w:28,h:26};const q=BAY.spot(id==='pump'?'utank':'fuse',flat(id==='pump'?'utank':'fuse'),v);return{x:Math.round(q.x+q.w/2-14),y:Math.round(q.y+q.h/2-13),w:28,h:26}};
 const panelX=v=>v==='cab'?4:236;
 const btn=(x,y,w,text,act,label,h=22)=>({x,y,w,h,row:true,mid:true,label:label||text,text,act});
-const toolBar=()=>{const t=(id,n,x,w)=>btn(x,334,w,S.tool===id?'>'+n+'<':n,()=>{S.tool=S.tool===id?null:id;A.ear=null;A.gunv=null;sfx.tick()},n[0]+n.slice(1).toLowerCase(),26);
+const toolBar=()=>{const t=(id,n,x,w)=>btn(x,334,w,S.tool===id?'>'+n+'<':n,async()=>{S.tool=S.tool===id?null:id;A.ear=null;A.gunv=null;sfx.tick();if(id==='meter'&&S.tool&&S.night==='n1'&&here()==='engine'&&!S.lesSeen){S.lesSeen=1;await say(null,'(A note is taped to the meter. Three people wrote on it.)')}},n[0]+n.slice(1).toLowerCase(),26);
   return S.night==='n2'?[btn(8,334,304,'WALK AROUND IT',()=>go('corners',false),'Walk around it',26)]:[t('meter','METER',8,96),t('ear','LISTEN',112,96),t('gun','HEAT GUN',216,96)]};
+// The note taped to the meter: a lesson on real readings. Only on the first night, where nothing
+// electrical is ever wrong, so practising gives nothing away. It takes no time off the clock.
+const LES=[
+  {t:['Volts is a push. You measure it','between two places. Never one.','R.T.'],d:'TAP BATTERY +',p:/^BATTERY \+$/,ok:m=>m.red==='bpos'},
+  {t:['That was the red lead. The black one','goes where the push comes back.','R.T.'],d:'TAP BATTERY -',p:/^BATTERY -$/,ok:m=>m.blk==='bneg'},
+  {t:['12.6 is full. 12.0 is half. Lower,','charge it before you believe it. J.'],d:'TAP KEY TO START IT',p:/^Turn the key$/,key:'run',ok:m=>m.key==='run'},
+  {t:['Over 13.8 running, the alternator is','feeding it. Under, nobody is.','Now see what gets lost on the way. J.'],d:'TAP ENGINE BLOCK',p:/^ENGINE BLOCK$/,ok:m=>m.red==='block'},
+  {t:['Two ends of one cable. Should read','about nothing. Nothing is good. But','it is not working yet. Make it. D.W.'],d:'TAP CRANK IT',p:/^Crank it$/,ok:m=>m.key==='crank'},
+  {t:['Under 0.50 while it cranks, the cable','is fine. A bad one only shows when it','is working. Like anybody. D.W.'],d:'TAP KEY TO TURN IT OFF',p:/^Turn the key$/,key:'off',ok:m=>m.key==='off'},
+  {t:['Ohms is for things that are off.','Any other time it makes things up.','R.T.'],d:'TAP THE DIAL UNTIL OHMS',p:/^Meter dial/,ok:m=>m.d===2},
+  {t:['Near 0 is one good wire. OL is a','broken one. A bad cable can still say','0.2. Cranking volts will not. J.'],d:'TAP THE DIAL FOR AMPS',p:/^Meter dial/,ok:m=>m.d===3},
+  {t:['Amps go through the meter, key off.','Never across the battery. 0.02 is a','truck asleep. More, something is up.','I bought four fuses. R.T.'],d:'TAP THE NUMBER TO WRITE IT DOWN',p:/^Write it down$/,ok:()=>1}];
+const lesson=()=>S.night==='n1'&&A.les!=null&&S.tool==='meter'&&here()==='engine';
+async function lesEnd(done){A.les=null;const m=S.m;m.red=m.blk=null;m.next='red';m.d=0;m.key='off';A.held=null;amb({hum:.03});if(done){S.lesDone=1;await say(null,'(There is one more line at the bottom.)');await say(null,'"If it reads with nothing hooked up, put it away."');await say(null,'(It is not signed. It is your handwriting.)')}}
+function lesSpots(all){const m=mtr(),q=LES[A.les];return[...all.filter(z=>q.p.test(z.label)).map(z=>({...z,act:async()=>{await(q.key?setKey(q.key):z.act());if(A.les==null||!q.ok(mtr()))return;if(++A.les>=LES.length)await lesEnd(1)}})),btn(8,334,304,'PUT THE NOTE BACK',()=>lesEnd(0),'Put the note back',26)]}
+function lesDraw(){const q=LES[A.les],h=q.t.length*14+30,r=lcdNow(); // the reading, the dial and the key stay in sight even when they are not the thing to tap
+  const row=(y,h,t,c)=>{box(C.ink,236,y,80,h);T(t,276-t.length*4,y+h/2-7,c)};
+  if(!q.p.test('Write it down'))row(184,28,r,LCDT);if(!q.p.test('Meter dial'))row(216,22,DIAL[S.m.d],C.dim);if(!q.p.test('Turn the key'))row(264,22,'KEY: '+(S.m.key==='crank'?'...':S.m.key.toUpperCase()),C.dim);
+  R(C.paper,6,70,308,h,{w:1});box('#c9b46a',140,64,40,10);q.t.forEach((t,i)=>T(t,14,78+i*14,C.paperInk));T(q.d,14,82+q.t.length*14,C.red)}
 function toolSpots(v){
-  if(S.tool==='meter'){const m=mtr(),x=panelX(v),w=80;
+  if(lesson())return lesSpots(meterSpots(v));
+  if(S.tool==='meter')return[...meterSpots(v),...(S.night==='n1'&&v==='engine'?[btn(236,156,80,S.lesDone?'NOTE':'>NOTE<',()=>{A.les=0;Object.assign(mtr(),{d:0,red:null,blk:null,next:'red',key:'off'});A.held=null;amb({hum:.03});sfx.paper()},'Read the note on the meter')]:[])];
+  return otherSpots(v)}
+function meterSpots(v){const m=mtr(),x=panelX(v),w=80;
     return[...Object.keys(PT).filter(k=>v in PT[k][2]).map(k=>({...ptBox(k,v),label:PT[k][0],act:async()=>{if(m[m.next==='red'?'blk':'red']===k)m[m.next==='red'?'blk':'red']=null;m[m.next]=k;m.next=m.next==='red'?'blk':'red';A.held=null;sfx.tick();await popCheck();await minute()}})),
       btn(x,184,w,lcdNow(),()=>{const r=lcdNow();if(r==='----'||ghost())return;note(PT[m.red][1]+' TO '+PT[m.blk][1]+', '+String(A.held&&now<A.heldT?A.heldK:m.key).toUpperCase()+': '+r+(m.d===1?' AC':''));sfx.paper()},'Write it down',28),
       btn(x,216,w,DIAL[m.d],async()=>{m.d=(m.d+1)%4;A.held=null;sfx.tick();await popCheck()},'Meter dial: '+DIAL[m.d]),
       btn(x,240,w,m.next==='red'?'RED NEXT':'BLK NEXT',()=>{m.next=m.next==='red'?'blk':'red';sfx.tick()},'Swap leads'),
       btn(x,264,w,'KEY: '+(m.key==='crank'?'...':m.key.toUpperCase()),()=>setKey(m.key==='off'?'on':m.key==='run'?'off':'run'),'Turn the key'),
       btn(x,288,w,'CRANK IT',()=>setKey('crank'),'Crank it'),btn(x,312,w,'WIGGLE',async()=>{A.wig=now;sfx.tick();await minute()},'Wiggle the wires',20)]}
+function otherSpots(v){
   const P=S.tool==='ear'?EAR:GUNP;return Object.keys(P).filter(k=>P[k].v===v).map(k=>{const p=P[k],q=p.at?{x:p.at[0]-17,y:p.at[1]-15,w:34,h:30}:(()=>{const z=BAY.spot(p.a,flat(p.a),v);return{x:Math.round(z.x+z.w/2-17),y:Math.round(z.y+z.h/2-15),w:34,h:30}})();
     return{...q,label:p.n,act:async()=>{
       if(S.tool==='gun'){A.gunv=p.f(ailing);A.gunp=p.n;sfx.beep();note(p.n.toUpperCase()+': '+A.gunv+' F');return minute()}
@@ -1140,12 +1164,12 @@ const lead=(c,x0,y0,x1,y1)=>{const p=[];for(let i=0;i<=10;i++){const t=i/10;p.pu
 function toolOver(v){
   if(busy&&A.fade>.5||!expert())return;
   if(S.tool==='meter'){const m=mtr(),x=panelX(v);for(const[k,c]of[['blk',C.dark2],['red',C.red]])if(m[k]&&v in PT[m[k]][2]){const q=ptBox(m[k],v);lead(c,x+(k==='red'?52:28),184,q.x+14,q.y+13)}
-    box(C.ink,2,28,206,38);T('RED '+(m.red?PT[m.red][0]:'----'),8,32,C.red);T('BLK '+(m.blk?PT[m.blk][0]:'----'),8,48,C.steelL);R(C.yellowD,x-3,181,86,154,{w:2})}
+    box(C.ink,2,28,206,38);T('RED '+(m.red?PT[m.red][0]:'----'),8,32,C.red);T('BLK '+(m.blk?PT[m.blk][0]:'----'),8,48,C.steelL);R(C.yellowD,x-3,181,86,154,{w:2});if(lesson()&&v==='engine')lesDraw()}
   if(S.tool==='gun'&&A.gunv)lcdBox(8,32,96,A.gunv+' F');
   if(S.tool==='ear'&&A.ear&&now-A.ear.t<9){const o=A.ear.o.w;box(C.ink,6,28,120,36);for(let i=0;i<116;i++){const t=now*3+i/18,s=o[3]?(Math.sin(t*o[0]*.7)>.86?1:.06):Math.sin(t*o[0]*.6);box(LCDT,8+i,46-(s*o[1]+(h1(Math.floor(t*30))-.5)*o[2])*14,1,2)}}
 }
 for(const v of['engine','under','cab']){const o=VIEWS[v],s=o.spots,en=o.enter;
-  o.spots=()=>{if(!expert())return s();if(!S.tool||S.night==='n2')return[...s(),...toolBar()];return[...toolSpots(v),...toolBar(),...s().filter(q=>q.bar)]};
+  o.spots=()=>{if(!expert())return s();if(!S.tool||S.night==='n2')return[...s(),...toolBar()];if(v==='engine'&&lesson())return toolSpots(v);return[...toolSpots(v),...toolBar(),...s().filter(q=>q.bar)]};
   o.enter=()=>{en();if(S.fuse){S.fuse=0}A.held=null;if(expert()&&S.m&&S.m.key==='run')amb({hum:.03,motor:.09})};o.over=()=>toolOver(v)}
 
 // the spray can: watch the idle

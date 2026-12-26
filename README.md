@@ -10,6 +10,7 @@ Open `nights.html`. Five nights, five complaints, three endings. Progress is sav
 - Realistic: four possible faults a night, raw readings, new parts that can be bad, tests that only work in the right conditions, and a six o'clock deadline.
 - Expert: written for a working mechanic. Two faults at once that can hide each other, every test on the truck, no hints or verdicts, a page of specs, three parts a night, and a road test that can pass with something still wrong.
 - Expert has hand tools: a meter with two leads, a dial and the key (readings are worked out from the voltage at each point), a listening rod, a heat gun, a spray can, eight fuses to pull and four wheels to spin. Every move costs a minute.
+- On Expert's first night a note taped to the meter teaches it step by step, on real readings, at no cost in time. A short version is in the manual every night.
 - Each mode has its own save, kept every few seconds, so a night can be left and picked up in the middle.
 - A truck you leave broken comes back, and it changes the ending.
 - The trucks are 1988 Grumman LLVs (S-10 chassis, 2.5L throttle body injection, right-hand drive).
