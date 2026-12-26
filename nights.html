@@ -667,7 +667,7 @@ const symptom=a=>h=>{for(const[k,t]of a)if(h(k))return t;return''};
 const xn=(id,o)=>({...NIGHTS[id],man:SPEC,parts:XPARTS,tests:XTESTS,areas:['engine','under','cab'],...o});
 // cases: the two faults. d: what the driver says, by question number, right or wrong.
 const XN={
-  n1:xn('n1',{cases:[['inj','vac'],['reg','o2f']],scan:xscan('O2 SENSOR, LAST 8 SECONDS',(h,t)=>XO2(h,t)/1000),
+  n1:xn('n1',{bye:[['S',"There's another one tomorrow."],['M',"We don't have a night shift."],['S','I know.']],cases:[['inj','vac'],['reg','o2f']],scan:xscan('O2 SENSOR, LAST 8 SECONDS',(h,t)=>XO2(h,t)/1000),
     d:[{0:['When I park.','It gets in the mail.'],1:['It idles fast.','I thought it was excited.']},{0:["When I'm driving.",'Mostly the left side.'],1:['Runs great.','People wave at the smoke.']}],
     vb:symptom([['inj','Still smells.'],['reg','Still smells.'],['o2f','Less smell. Black smoke.'],['vac','No smell. It idles by itself, high.']])}),
   n2:xn('n2',{cases:[['hub','cable'],['cyl','shoe'],['hose','pad']],tests:XBTESTS,parts:XBPARTS,areas:['front','rear','under'],scan:()=>{const f=ailing('hub')||ailing('cable')||ailing('pad')||ailing('shoe');return{...NIGHTS.n2.scan(f?'pad':null),codes:[]}},
