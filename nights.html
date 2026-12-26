@@ -801,9 +801,9 @@ const partView=(w,over)=>({title:LABEL[w],
   }});
 
 const VIEWS={
-  title:{title:'Dead Letter Office. Vehicle maintenance.',spots(){const sv=loadRun(),r=[];
-      if(sv)r.push(['CONTINUE: '+(NIGHTS[sv.step]||NIGHTS.n1).title,()=>{G=sv;resolveEnd('go')}]);
-      r.push(['EASY: SAYS WHAT IT MEANS',()=>{newRun('easy');resolveEnd('go')}],['REALISTIC: READ THE MANUAL',()=>{newRun('real');resolveEnd('go')}],['EXPERT: YOU WORK HERE',()=>{newRun('expert');resolveEnd('go')}]);
+  title:{title:'Dead Letter Office. Vehicle maintenance.',spots(){const r=[],sv=A.pick&&loadRun(A.pick),start=m=>{newRun(m);resolveEnd('go')};
+      if(sv)r.push([saveName(sv),()=>{G=sv;resolveEnd('go')}],[A.sure?'START OVER: TAP AGAIN TO ERASE IT':'START OVER',()=>{if(A.sure)start(A.pick);else A.sure=1}],['BACK',()=>{A.pick=null;A.sure=0}]);
+      else for(const m in MODES){const q=loadRun(m);r.push([MODES[m].split(':')[0]+(q?saveName(q).replace('CONTINUE',''):MODES[m].slice(MODES[m].indexOf(':'))),()=>{if(q){A.pick=m;A.sure=0;sfx.tick()}else start(m)}])}
       return r.map((q,i)=>row(i+1,396-31*(r.length-i),q[0],q[1]))},draw(){
     sky([C.sky0,C.sky1,C.sky2],0,230);stars(0,0,160);
     P(C.hill2,[-5,214,60,200,140,212,230,196,325,212,325,250,-5,250],{w:1});box(C.road,0,244,W,H);
@@ -848,7 +848,7 @@ const VIEWS={
       R(C.brown,-5,226,330,22);if(!busy&&!D)box(C.black,0,234,W,H);
     }},
 
-  order:{title:'The work order',spots:()=>[{...backTo(A.from||'bay'),bar:'< BACK'}],draw(){
+  order:{title:'The work order',enter(){if(expert()&&S.on&&S.night==='n5'&&!seen('order')&&S.log.length>3){did('order');S.log.splice(S.log.length-1,0,'UNIT 9: 61 F')}},spots:()=>[{...backTo(A.from||'bay'),bar:'< BACK'}],draw(){
     clear(C.dark);R(C.brown,10,14,300,344);R(C.paper,20,34,280,318);R(C.steelL,124,8,72,22);
     TC('WORK ORDER',160,40,C.paperInk,2);const f=S.finalOrder;
     T('TRUCK   '+(f?'NONE':orderNo()),32,74,C.paperInk);T('CONCERN',32,92,C.brownD);
@@ -1076,7 +1076,8 @@ function reading(h=ailing){
   return'0.00A';
 }
 const drawNow=()=>{const h=q=>ailing(q)&&!(q==='diode'&&S.altOff);return reading(m0=>mtr().d===3?h(m0):ailing(m0))};
-const lcdNow=()=>A.held&&now<A.heldT?A.held:drawNow();
+const ghost=()=>now<(A.ghost||0)&&!mtr().red&&!mtr().blk; // nothing is hooked up
+const lcdNow=()=>ghost()?'0.03V':A.held&&now<A.heldT?A.held:drawNow();
 async function minute(n=1){S.min+=n;return late()}
 async function popCheck(){const m=mtr(),a=m.red,b=m.blk;if(m.d!==3||!a||!b||a===b)return;
   if(series(a,b)?m.key!=='off':(HOTN[a]&&GND[b]||HOTN[b]&&GND[a])&&(a==='bpos'||b==='bpos'||a==='alt'||b==='alt'||m.key!=='off')){sfx.clunk();m.red=m.blk=null;S.pops=(S.pops||0)+1;await say(null,S.pops>1?'(Pop. The meter wants another fuse. 10 minutes.)':'(Pop. The meter wants a new fuse. 10 minutes.)');await minute(10)}}
@@ -1088,7 +1089,14 @@ async function setKey(k){const m=mtr();if(k!=='off'&&k!=='on'){
   else sfx.tick();
   m.key=k;S.running=k==='run'||S.running;await popCheck();amb({hum:.03,motor:k==='run'?.09:0});return minute()}
 const live4=ailing;
-function tickTools(){if(!expert()||!S.m)return;const m=S.m; // the key does not stay in crank, and some of these will not idle
+// Small wrong things, once each in a run. None of them ever touches a reading that is about the truck.
+const seen=k=>(G.sc||(G.sc={}))[k],did=k=>{seen(k);G.sc[k]=1};
+function haunt(){
+  if(busy||D||!S.on)return;const v=here();
+  if(!seen('meter')&&S.night!=='n1'&&v==='engine'&&S.tool==='meter'&&!mtr().red&&!mtr().blk){A.g0=A.g0||now;if(now-A.g0>7){did('meter');A.ghost=now+2.6}}else A.g0=0;
+  if(S.fuse&&S.fuse!==6&&S.fuse!==3){if(A.fz!==S.fuse){A.fz=S.fuse;A.fzT=now;S.pulls=(S.pulls||0)+1}if(!seen('fuse')&&S.pulls>2&&now-A.fzT>4){did('fuse');S.fuse=0;sfx.tick()}}else if(!S.fuse)A.fz=0;
+}
+function tickTools(){if(!expert())return;haunt();if(!S.m)return;const m=S.m; // the key does not stay in crank, and some of these will not idle
   if(m.key==='crank'&&now>A.crankT){A.held=reading();A.heldK='crank';A.heldT=now+8;m.key='on'}
   if(m.key==='run'&&A.dieT&&now>A.dieT){A.held=reading();A.heldK='run';A.heldT=now+8;A.dieT=0;m.key='on';sfx.clunk();amb({hum:.03})}
   if(m.key==='run'&&live4('ign')&&/ign|coilp/.test(m.red+m.blk)&&now-(A.wig||-9)>1.6&&now-(A.wig||-9)<2){m.key='on';sfx.clunk();amb({hum:.03})}}
@@ -1100,7 +1108,7 @@ const toolBar=()=>{const t=(id,n,x,w)=>btn(x,334,w,S.tool===id?'>'+n+'<':n,()=>{
 function toolSpots(v){
   if(S.tool==='meter'){const m=mtr(),x=panelX(v),w=80;
     return[...Object.keys(PT).filter(k=>v in PT[k][2]).map(k=>({...ptBox(k,v),label:PT[k][0],act:async()=>{if(m[m.next==='red'?'blk':'red']===k)m[m.next==='red'?'blk':'red']=null;m[m.next]=k;m.next=m.next==='red'?'blk':'red';A.held=null;sfx.tick();await popCheck();await minute()}})),
-      btn(x,184,w,lcdNow(),()=>{const r=lcdNow();if(r==='----')return;note(PT[m.red][1]+' TO '+PT[m.blk][1]+', '+String(A.held&&now<A.heldT?A.heldK:m.key).toUpperCase()+': '+r+(m.d===1?' AC':''));sfx.paper()},'Write it down',28),
+      btn(x,184,w,lcdNow(),()=>{const r=lcdNow();if(r==='----'||ghost())return;note(PT[m.red][1]+' TO '+PT[m.blk][1]+', '+String(A.held&&now<A.heldT?A.heldK:m.key).toUpperCase()+': '+r+(m.d===1?' AC':''));sfx.paper()},'Write it down',28),
       btn(x,216,w,DIAL[m.d],async()=>{m.d=(m.d+1)%4;A.held=null;sfx.tick();await popCheck()},'Meter dial: '+DIAL[m.d]),
       btn(x,240,w,m.next==='red'?'RED NEXT':'BLK NEXT',()=>{m.next=m.next==='red'?'blk':'red';sfx.tick()},'Swap leads'),
       btn(x,264,w,'KEY: '+(m.key==='crank'?'...':m.key.toUpperCase()),()=>setKey(m.key==='off'?'on':m.key==='run'?'off':'run'),'Turn the key'),
@@ -1108,20 +1116,23 @@ function toolSpots(v){
   const P=S.tool==='ear'?EAR:GUNP;return Object.keys(P).filter(k=>P[k].v===v).map(k=>{const p=P[k],q=p.at?{x:p.at[0]-17,y:p.at[1]-15,w:34,h:30}:(()=>{const z=BAY.spot(p.a,flat(p.a),v);return{x:Math.round(z.x+z.w/2-17),y:Math.round(z.y+z.h/2-15),w:34,h:30}})();
     return{...q,label:p.n,act:async()=>{
       if(S.tool==='gun'){A.gunv=p.f(ailing);A.gunp=p.n;sfx.beep();note(p.n.toUpperCase()+': '+A.gunv+' F');return minute()}
-      if(mtr().key!=='run'){if(!S.charged){sfx.tick();await say(null,'(It has to be running. It only clicks.)');return}await setKey('run')}
+      if(!p.quiet&&mtr().key!=='run'){if(!S.charged){sfx.tick();await say(null,'(It has to be running. It only clicks.)');return}await setKey('run')}
       const o=p.f(ailing);A.ear={o,n:p.n,t:now};o.s();await say(null,o.t);return minute()}}});
 }
 const whine=(f,n=5)=>{for(let i=0;i<n;i++)tone(f+(i%2)*f*.12,.7,{to:f*1.08,type:'sawtooth',f:f*2,q:5,v:.09,at:i*.5,atk:.1})},purr=f=>tone(f,2.6,{type:'triangle',v:.12,atk:.2}),
   ticks=(n,d,odd=0)=>{for(let i=0;i<n;i++)hiss(.02,{f:3000,q:5,v:.2,at:i*d+(odd&&i%3===2?d*.4:0)})},blow=()=>hiss(2.6,{f:4200,q:.8,v:.2,atk:.2});
 // w: the line on the little screen: speed, height, roughness
 const once=k=>S['o'+k]?0:(S['o'+k]=1);
-const EAR={alt:{n:'Alternator',v:'engine',at:[96,290],f:h=>h('diode')?{s:()=>whine(520),t:'(It whines. It drops when the lights go on.)',w:[14,.8,.1]}:{s:()=>purr(148),t:'(It hums.)',w:[7,.35,.05]}},
+const EAR={mail:{n:'Mail trays',v:'cab',at:[62,206],quiet:1,f:()=>S.night==='n5'?{s:()=>hiss(.5,{f:2600,q:.8,v:.12}),t:'(Paper. It stops when you lean in.)',w:[2,.1,.3]}:{s:()=>hiss(1.4,{f:2600,q:.8,v:.05,atk:.4}),t:'(Paper, settling.)',w:[2,.1,.15]}},
+  alt:{n:'Alternator',v:'engine',at:[96,290],f:h=>h('diode')?{s:()=>whine(520),t:'(It whines. It drops when the lights go on.)',w:[14,.8,.1]}:{s:()=>purr(148),t:'(It hums.)',w:[7,.35,.05]}},
   inj:{n:'Injector',v:'engine',at:[134,152],f:h=>({s:()=>ticks(16,.16),t:h('inj')?'(It ticks. Even. Something is wet under it.)':'(It ticks. Even.)',w:[9,.6,.02,1]})},
   base:{n:'Throttle base',v:'engine',at:[134,108],f:h=>h('vac')?{s:blow,t:'(It hisses. Toward the back.)',w:[30,.6,.9]}:{s:()=>purr(70),t:'(Air going in where it should.)',w:[5,.25,.2]}},
   cover:{n:'Valve cover',v:'engine',at:[200,150],f:()=>S.night==='n5'&&once('knock')?{s:()=>{for(const a of[0,.4,.8])tone(70,.12,{to:48,v:.5,at:a})},t:'(Knocking. It stops when you do.)',w:[2,1,.02,1]}:{s:()=>ticks(22,.12),t:'(Ticking. All of them do that.)',w:[12,.4,.1,1]}},
   exh:{n:'Exhaust',v:'engine',at:[230,185],f:h=>({s:()=>ticks(12,.2,h('egr')||h('mod')?1:0),t:h('egr')?'(It chuffs. It loses one now and then.)':'(It chuffs. Even.)',w:[6,.7,h('egr')?.6:.05]})},
   pump:{n:'Fuel tank',v:'under',a:'utank',f:h=>S.night==='n4'&&once('hum')?{s:()=>{purr(112);tone(113.5,2.6,{v:.08,atk:.6})},t:'(It hums. Somebody else is humming.)',w:[7,.4,.05]}:h('pwire')?{s:()=>purr(74),t:'(It runs. Slow.)',w:[3,.4,.1]}:{s:()=>purr(112),t:'(It hums. Steady.)',w:[7,.4,.03]}}};
-const GUNP={hous:{n:'Coolant housing',v:'engine',at:[152,248],f:()=>196},hose:{n:'Radiator hose',v:'engine',at:[214,292],f:()=>188},bat:{n:'Battery',v:'engine',at:[48,190],f:h=>h('bat')&&S.charged?104:71},alt:{n:'Alternator',v:'engine',at:[96,290],f:h=>h('diode')?231:148},
+// the seat is only ever warm the first time. The new driver is the same temperature as the garage.
+const GUNP={seat:{n:"Driver's seat",v:'cab',at:[112,300],f:()=>(S.night==='n3'||S.night==='n5')&&!seen('seat'+S.night)?(did('seat'+S.night),98.6):61},
+  hous:{n:'Coolant housing',v:'engine',at:[152,248],f:()=>196},hose:{n:'Radiator hose',v:'engine',at:[214,292],f:()=>188},bat:{n:'Battery',v:'engine',at:[48,190],f:h=>h('bat')&&S.charged?104:71},alt:{n:'Alternator',v:'engine',at:[96,290],f:h=>h('diode')?231:148},
   dist:{n:'Distributor',v:'engine',at:[108,228],f:h=>isHot()?h('mod')?219:151:88},exh:{n:'Exhaust',v:'engine',at:[230,185],f:()=>isHot()?544:192},pump:{n:'Pump plug',v:'under',a:'utank',f:h=>h('pwire')?173:74},filt:{n:'Fuel filter',v:'under',a:'ufilter',f:()=>70},
   fuse:{n:'Fuse panel',v:'cab',a:'fuse',f:()=>68},key:{n:'Ignition switch',v:'cab',a:'key',f:h=>h('ign')?142:72}};
 const lcdBox=(x,y,w,t,top)=>{box(C.ink,x-3,y-3,w+6,top?48:34);R(C.yellowD,x,y,w,top?42:28,{w:1});box(LCD,x+4,y+4,w-8,20);T(t,x+w-8-t.length*8,y+8,LCDT);if(top)T(top,x+5,y+27,C.ink)};
@@ -1157,13 +1168,13 @@ const crnT=k=>{if(fresh())return 64;const h=ailing;return{lf:142,rf:h('hose')?38
 const crnS=k=>{const h=ailing;if(k==='rf'&&h('hub'))return{t:'(It rumbles. It rocks in your hands.)',s:()=>{for(let i=0;i<9;i++)tone(48+i%3*9,.3,{type:'sawtooth',f:160,v:.3,at:i*.22})},turns:4};
   if(k==='rf'&&h('hose'))return{t:'(Half a turn. It stops by itself.)',s:()=>hiss(.7,{f:700,q:2,v:.2}),turns:.5};if(k==='rr'&&h('cable'))return{t:'(It does not turn.)',s:()=>sfx.creak(),turns:0};if(k==='rr'&&h('shoe'))return{t:'(It turns. It sticks in one place.)',s:()=>hiss(.9,{f:500,q:2,v:.2}),turns:2};
   return{t:'(It spins. It is quiet.)',s:()=>hiss(1.6,{f:260,q:1,v:.1}),turns:6}};
-VIEWS.corners={title:'All four wheels',enter(){A.crn=A.crn||{};amb({hum:.03})},
+VIEWS.corners={title:'All four wheels',enter(){A.crn=A.crn||{};S.walks=(S.walks||0)+1;if(S.walks>1&&!seen('wheel')){did('wheel');A.crnR='lr';A.crnT0=now+1.2;A.crnN=9}amb({hum:.03})},
   spots:()=>[...Object.keys(CRN).map(k=>({x:CRN[k][1][0]-30,y:CRN[k][1][1]-36,w:60,h:72,label:CRN[k][0]+(S.spinT?': spin it':': heat gun'),act:async()=>{
       if(S.spinT){const o=crnS(k);A.crnR=k;A.crnT0=now;A.crnN=o.turns;o.s();note(k.toUpperCase()+' WHEEL: '+(o.turns>5?'SPINS, QUIET':o.turns===4?'ROUGH, LOOSE':o.turns===0?'WILL NOT TURN':o.turns<1?'DRAGS':'STICKS'));await wait(1.4,true);await say(null,o.t);return minute(3)}
       const f=crnT(k);A.crn[k]=f;sfx.beep();note(k.toUpperCase()+' BRAKE: '+f+' F');return minute()}})),
     btn(8,334,150,S.spinT?'HEAT GUN':'>HEAT GUN<',()=>{S.spinT=0;sfx.tick()},'Heat gun',26),btn(162,334,150,S.spinT?'>SPIN IT<':'SPIN IT',()=>{S.spinT=1;sfx.tick()},'Spin it by hand',26),backTo('bay'),...paper()],
   draw(){clear(C.steelD);for(let i=0;i<10;i++)L(C.dark2,[0,i*40,W,i*40],1);R(C.white,96,34,128,292);R(C.dark,108,66,104,40);R(C.whiteD,104,116,112,196);for(let i=0;i<5;i++)L(C.whiteS,[106,136+i*38,214,136+i*38],1);T('FRONT',140,44,C.dark);T(N().truck,132,196,C.dark);
-    for(const k in CRN){const[x,y]=CRN[k][1];R(C.black,x-16,y-34,32,68);const turn=A.crnR===k&&A.crnN?Math.max(0,1-(now-A.crnT0)/(A.crnN*.5))*A.crnN*20*(now-A.crnT0):0;for(let i=0;i<5;i++)box(C.steelD,x-14,y-32+((i*14+turn)%64),28,2);const f=A.crn&&A.crn[k];if(f)T(f+' F',x-22,y+38,f>250?C.red:f>100?C.amber:C.text)}}};
+    for(const k in CRN){const[x,y]=CRN[k][1];R(C.black,x-16,y-34,32,68);const turn=A.crnR===k&&A.crnN&&now>A.crnT0?Math.max(0,1-(now-A.crnT0)/(A.crnN*.5))*A.crnN*20*(now-A.crnT0):0;for(let i=0;i<5;i++)box(C.steelD,x-14,y-32+((i*14+turn)%64),28,2);const f=A.crn&&A.crn[k];if(f)T(f+' F',x-22,y+38,f>250?C.red:f>100?C.amber:C.text)}}};
 
 // ---------------------------------------------------------------- 6c the engine bay, for real
 // Everything under the hood is a 3D model built below and lit with WebGL2.
@@ -1747,18 +1758,20 @@ async function record(){A.sheet=0;await cut('sheet',.4,{hum:.03});for(let i=1;i<
   announce('Shift record. Cause: '+(S.fixed?S.faults.map(k=>P_(expert()?partFor(k):k).n).join(' and '):'not found')+'. Addressed: '+(S.fixed?'yes':'no')+'.');await wait(8,true)}
 
 async function shift(id,back){
-  const old=G.rec[id];resetShift(id,back);const n=N(),pool=real()?n.faults:n.easy;
+  const old=G.rec[id],snap=G.snap&&G.snap.night===id&&!!G.snap.back===!!back?G.snap:null;resetShift(id,back);const n=N(),pool=real()?n.faults:n.easy;
   S.fault=back?old.fault:pool.includes(TEST.f)?TEST.f:pool[Math.floor(Math.random()*pool.length)];S.duds=real()&&(id==='n1'||Math.random()<.5)?1:0;if(TEST.f)S.duds=real()?1:0;
   if(expert()){const c=n.cases,i=back?old.case:TEST.f in c?+TEST.f:Math.floor(Math.random()*c.length);S.case=i;S.faults=[...c[i]];S.cured=back?[...(old.cured||[])]:[];S.fault=S.faults[0];S.duds=0;S.charged=id!=='n3'}
   else S.faults=[S.fault];
-  G.step=back?'back':id;saveRun();
+  if(snap){Object.assign(S,snap);busy++;await tween('fade',1,.01);busy--;await go('bay')} // back to where you were standing
+  else{
+  G.step=back?'back':id;G.snap=null;saveRun();
   busy++;view=VIEWS.card;amb({});await tween('fade',0,.5);sfx.clunk();await wait(2.2,true);await cut('punch',.4,{hum:.06});busy--;
   await choice();busy++;
   await cut('office',.35,{hum:.05});
   await lines(back?[['S','That one came back.'],['M','Which one.'],['S','The one you said was finished.'],['S','Nobody drove it in.']]:n.intro);
   sfx.paper();A.from='bay';await cut('order',.25,{hum:.05});await wait(5,true);busy--;
-  await go('bay');
-  await choice();busy++;
+  S.on=1;await go('bay')}
+  await choice();busy++;S.on=0;
   G.rec[id]={fixed:S.fixed,filed:S.filed,truck:n.truck,fault:S.fault,case:S.case,cured:S.cured,used:(old?old.used:0)+S.used.length};
   await record();
   if(id==='n5'){busy--;return}
@@ -1801,7 +1814,13 @@ async function finale(){
 
 // saved progress: this browser only
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const loadRun=()=>{const r=store.get('dlo.run');return r&&r.rec&&(r.step==='back'||NIGHTS[r.step])?r:null},saveRun=()=>store.set('dlo.run',G),clearRun=()=>store.set('dlo.run',null);
+const MODES={easy:'EASY: SAYS WHAT IT MEANS',real:'REALISTIC: READ THE MANUAL',expert:'EXPERT: YOU WORK HERE'};
+const loadRun=m=>{const r=store.get('dlo.run.'+m);return r&&r.rec&&r.mode===m&&(r.step==='back'||NIGHTS[r.step])?r:null},saveRun=()=>store.set('dlo.run.'+G.mode,G),clearRun=()=>store.set('dlo.run.'+G.mode,null);
+{const o=store.get('dlo.run');if(o&&MODES[o.mode]&&!store.get('dlo.run.'+o.mode))store.set('dlo.run.'+o.mode,o);if(o)store.set('dlo.run',null)} // from when there was only one save
+// The shift itself is saved every few seconds while the player has control, and when the page is put away.
+const saveShift=()=>{if(!S.on||S.ending||busy||D||K||!view)return;G.snap=JSON.parse(JSON.stringify(S));if(G.snap.m)G.snap.m.key='off';G.snap.fuse=0;saveRun()};
+setInterval(saveShift,3000);addEventListener('pagehide',saveShift);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveShift()});
+const saveName=r=>'CONTINUE: '+(r.step==='back'?'COMEBACK':'NIGHT '+r.step[1])+', '+clock(r.snap?r.snap.min:120);
 const loadEnds=()=>store.get('dlo.ends')||[],addEnd=e=>{const a=loadEnds();if(!a.includes(e))store.set('dlo.ends',[...a,e])};
 const newRun=mode=>{G={mode,step:'n1',rec:{}}};
 // For testing: #real,n3,alt in the address starts that night with that fault. #expert,n3,1 starts it with case 1.
