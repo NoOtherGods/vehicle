@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DEAD LETTER OFFICE</title>
-<meta name="claude:search" content="Dead Letter Office. A creepy, deadpan mechanic game. Five nights, five real mail truck complaints, three endings, easy and realistic modes. Drawn and lit in code, played by touch, mouse or keyboard.">
+<meta name="claude:search" content="Dead Letter Office. A creepy, deadpan mechanic game. Five nights, five real mail truck complaints, three endings, easy, realistic and expert modes. Drawn and lit in code, played by touch, mouse or keyboard.">
 <style>
 html,body{margin:0;height:100%;background:#05060b;overflow:hidden;overscroll-behavior:none}
 body{display:flex;align-items:center;justify-content:center;position:fixed;inset:0}
@@ -27,7 +27,7 @@ canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;image
    Five nights in a mail truck garage. One file. Everything is drawn, lit
    and heard from code. The trucks are 1988 Grumman LLVs.
    Keys: arrows choose, Enter acts, Esc back, 1-5 pick a row, M mute.
-   Testing: #easy,n3,sw or #real,n5,ign starts that night with that fault.
+   Testing: #easy,n3,sw or #real,n5,ign starts that night with that fault. #expert,n3,1: case 1.
    ===================================================================== */
 
 // ---------------------------------------------------------------- 1 screen
@@ -263,9 +263,9 @@ document.addEventListener('visibilitychange',()=>{const a=S$.ctx;stopHold();if(a
 let now=0,frameNo=0;
 let S,A,G={mode:'easy',step:'n1',rec:{}}; // S: this shift. A: loose animation values. G: the whole run, saved between nights.
 function resetShift(id,back=false){
-  S={night:id,back,min:120,log:[],used:[],asked:{},done:{},open:{},stock:{},hand:null,fault:null,fixed:false,duds:0,badOnes:0,
+  S={night:id,back,min:120,log:[],used:[],asked:{},done:{},open:{},stock:{},hand:null,fault:null,fixed:false,duds:0,badOnes:0,faults:[],cured:[],wasted:0,
     running:!NIGHTS[id].off,verified:false,scanned:false,hood:false,swap:false,post:back?-1:NIGHTS[id].posts[0],visits:0,unders:0,away:false,ending:null,filed:null,hotAt:-999,warmAt:-999};
-  for(const k in NIGHTS[id].parts)S.stock[k]=NIGHTS[id].parts[k].k;
+  {const p=(G.mode==='expert'?XN:NIGHTS)[id].parts;for(const k in p)S.stock[k]=p[k].k}
   A={fade:1,card:0,punch:0,psi:0,lcd:'',sheet:0,page:0,spend:0,test:null,tid:null,from:'bay'};
 }
 const waits=[],tweens=[];
@@ -489,7 +489,9 @@ function hud(){
 // only ever report what is really there. S.fault is the part that has failed.
 // Easy uses two possible faults a night and says what a reading means. Realistic
 // uses all four, new parts that can be bad, tests that need the right conditions, and a clock.
-const real=()=>G.mode==='real',fault=()=>S.fixed?null:S.fault,pick=(f,o,d)=>f in o?o[f]:d;
+// Expert (section 6a2) has two faults at once and works every reading out from both.
+const expert=()=>G.mode==='expert',real=()=>G.mode!=='easy';
+const ailing=k=>S.faults.includes(k)&&!S.cured.includes(k),isF=k=>S.faults.includes(k),fault=()=>S.faults.find(ailing)||null,pick=(f,o,d)=>f in o?o[f]:d;
 const wob1=(a,r)=>a+Math.sin(now*r)*.5+Math.sin(now*r*2.7+1)*.5;
 const CODES={15:'COOLANT CIRCUIT',32:'EGR',35:'IDLE SPEED',42:'SPARK TIMING',44:'EXHAUST LEAN',45:'EXHAUST RICH'};
 const baseScan=()=>[['ENGINE SPEED',Math.round(750+wob1(0,1.7)*14)+' RPM'],['COOLANT TEMP','197 F'],['INTAKE AIR TEMP','61 F'],['MANIFOLD PRES','36 KPA'],['INJ PULSE','1.4 MS'],['THROTTLE','0.54 V'],['SPARK ADVANCE','14 DEG'],['FUEL LOOP','CLOSED'],['BLOCK LEARN','128'],['IDLE AIR','18 COUNTS'],['BATTERY','14.1 V']];
@@ -606,10 +608,101 @@ n5:{day:'MONDAY',truck:'8221731',order:'8221727',title:'KEEPS DYING',concern:'Ke
   man:[['DIES WARM','Many electrical parts work cold and fail hot. A cold test proves nothing.','Let it idle until it dies. Then test it right away. It stays warm about an hour.'],['WHAT WENT OUT','Engine speed drops to 0 and the scan tool stays on: ignition parts.','The scan tool goes out too: the whole truck lost power. Ignition switch.'],['PICKUP COIL','Tells the module when to fire. In the distributor.','TEST: 500 to 1500 ohms. Move the wires. The reading must not jump.'],['IGNITION MODULE','Fires the coil. Under the distributor cap. The usual one.','TEST: on the tester, hot. PASS or FAIL.','Code 42 can be the module or the pickup.'],['IGNITION COIL','Turns 12 volts into about 30,000.','TEST: secondary, 6,000 to 30,000 ohms, hot. No reading: it is open.']],last:'When you are finished, clock out.'}
 };
 const ORDER=['n1','n2','n3','n4','n5'];
-const N=()=>NIGHTS[S.night],P_=id=>N().parts[id];
+// ---------------------------------------------------------------- 6a2 expert: the whole truck at once
+// Every engine night uses one model of the truck. A case is two faults, and each
+// reading is worked out from everything that is wrong, so faults can hide each
+// other. No verdicts, no hints, three parts a night, and a road test that can pass
+// with something still broken. h(id) is true while that fault is still there.
+const XPART={vac:'gasket',o2f:'o2',diode:'alt',ecmg:'ecmg',pwire:'pwire'}; // fault -> part, where the names differ
+const partFor=f=>XPART[f]||f;
+const XTRIM=h=>{let t=128;if(h('inj'))t-=20;if(h('reg'))t-=18;if(h('vac'))t+=23;if(h('pwire'))t+=24;if(h('o2f'))t=154;return t};
+const XPSI=h=>h('reg')?21:h('pwire')?6:11;
+const XO2=(h,t)=>{const k=XTRIM(h);if(h('o2f'))return 190+Math.sin(t*1.3)*22;if(Math.abs(k-128)<9)return 465+Math.sin(t*3.4)*320;return k<128?850+Math.sin(t*2)*16:95+Math.sin(t*2)*18};
+const XCODES=h=>{const t=XTRIM(h),c=[];if(h('ecmg'))c.push(33);if(h('egr'))c.push(32);if(h('iac'))c.push(35);if(h('pick')||h('mod'))c.push(42);if(t>=150)c.push(44);if(t<=110)c.push(45);return c};
+Object.assign(CODES,{33:'MAP SIGNAL HIGH'});
+const xscan=(lab,tr)=>()=>{const h=ailing,g=h('ecmg'),t=XTRIM(h),c=XCODES(h),night=S.night;
+  return{rows:withRows({'COOLANT TEMP':g?'184 F':'197 F','MANIFOLD PRES':h('egr')?'71 KPA':g?'44 KPA':h('vac')?'39 KPA':'36 KPA','INJ PULSE':(1.4*t/128).toFixed(1)+' MS','THROTTLE':g?'0.71 V':'0.54 V','BLOCK LEARN':String(t),
+      'IDLE AIR':h('iac')?'160 COUNTS':h('egr')?'145 COUNTS':h('vac')?'2 COUNTS':'18 COUNTS','BATTERY':(h('diode')?'13.1':g?'13.4':'14.1')+' V'}).map(r=>r[0]==='INTAKE AIR TEMP'?['O2 SENSOR',Math.round(XO2(h,now))+' MV']:r),
+    code:c[0]||0,codes:c,lab,tr:t=>tr(h,t)}};
+const xRpm=(h,t)=>.5+Math.sin(t*2)*.01+(h('vac')?Math.sin(t*5)*.03:0)+((h('pick')||h('mod')||h('ign')||h('ecmg'))&&h1(Math.floor(t*4))>.97?-.2:0);
+const xt=(id,w,l,m,s,r,o={})=>({id,w,l,m,s,r,...o});
+const flat12=()=>S.charged?null:{t:'(It only clicks. The battery is flat.)'};
+const XTESTS=[
+  xt('unplug','throttle','UNPLUG INJECTOR, CRANK',10,'crank',h=>h('inj')?{bad:1,t:'(Unplugged. It is still dripping fuel.)',n:'INJECTOR UNPLUGGED: DRIPS'}:{t:'(Unplugged. Dry.)',n:'INJECTOR UNPLUGGED: DRY'},{pre:flat12}),
+  xt('spray','throttle','SPRAY AROUND THE BASE, IDLING',6,'hissy',h=>h('vac')?{bad:1,t:'(The idle changes when you spray the back edge.)',n:'BASE SPRAYED: IDLE CHANGES'}:{t:'(The idle does not change.)',n:'BASE SPRAYED: NO CHANGE'},{pre:flat12}),
+  xt('psi','fuel','FUEL PRESSURE',12,'',h=>{const p=XPSI(h);return{bad:p<9||p>13,psi:p,t:'(Running: '+p+' PSI.)',n:'FUEL PRESSURE: '+p+' PSI'}},{pre:flat12}),
+  xt('heat','coolant','HEAT GUN ON THE HOUSING',5,'beep',()=>({lcd:'196F',t:'(Housing: 196 degrees F.)',n:'HOUSING TEMP: 196 F'})),
+  xt('egnd','coolant','VOLTAGE DROP, COMPUTER GROUND',8,'tick',h=>h('ecmg')?{bad:1,lcd:'0.62V',t:'(Running, lights on: 0.62 volts.)',n:'COMPUTER GROUND DROP: 0.62 V'}:{lcd:'0.02V',t:'(Running, lights on: 0.02 volts.)',n:'COMPUTER GROUND DROP: 0.02 V'},{pre:flat12}),
+  xt('clamp','canister','CLAMP THE PURGE LINE',8,'tick',()=>({t:'(Nothing changes.)',n:'PURGE CLAMPED: NO CHANGE'}),{pre:flat12}),
+  xt('gas','exhaust','ADD PROPANE, WATCH O2',8,'hissy',h=>h('o2f')?{bad:1,t:'(The engine loads up. O2 stays at 190 mV.)',n:'PROPANE ADDED: O2 STAYS 190'}:{t:'(O2 goes to 910 mV right away.)',n:'PROPANE ADDED: O2 GOES TO 910'},{pre:flat12}),
+  xt('charge','battery','CHARGE IT',30,'beep',()=>(S.charged=1,{lcd:'12.6V',t:'(Charged. 12.6 volts.)',n:'CHARGED: 12.6 V'})),
+  xt('load','battery','LOAD TEST THE BATTERY',10,'crank',h=>h('bat')?{bad:1,lcd:'6.10V',t:'(Under load: 6.1 volts.)',n:'BATTERY LOAD TEST: 6.1 V'}:{lcd:'10.4V',t:'(Under load: 10.4 volts.)',n:'BATTERY LOAD TEST: 10.4 V'},{pre:()=>S.charged?null:{t:'(8.2 volts. The number means nothing until it is charged.)'}}),
+  xt('volts','alternator','VOLTS, RUNNING',8,'starter',h=>{const v=h('diode')?'13.1V':'14.2V';return{bad:h('diode'),lcd:v,t:'(Running: '+v.replace('V',' volts')+'.)',n:'CHARGING: '+v.replace('V',' V')}},{pre:flat12}),
+  xt('ripple','alternator','AC VOLTS, RUNNING',8,'starter',h=>{const v=h('diode')?'0.92V':'0.03V';return{bad:h('diode'),lcd:v,t:'(AC at the back of it: '+v.replace('V',' volts')+'.)',n:'AC AT ALTERNATOR: '+v.replace('V',' V')}},{pre:flat12}),
+  xt('unalt','alternator','UNPLUG IT, WATCH THE DRAW',10,'tick',h=>{const b=xDraw(h),a=(+b-(h('diode')?.41:0)).toFixed(2);return{bad:h('diode'),lcd:a+'A',t:'(Key off. '+b+' amps with it on. '+a+' with it off.)',n:'ALT OFF: '+b+' A TO '+a+' A'}}),
+  xt('drop','ground','VOLTAGE DROP, CRANKING',8,'crank',h=>h('gnd')?{bad:1,lcd:'1.90V',t:'(Across the ground cable: 1.9 volts.)',n:'GROUND DROP: 1.9 V'}:{lcd:'0.08V',t:'(Across the ground cable: 0.08 volts.)',n:'GROUND DROP: 0.08 V'},{pre:flat12}),
+  xt('prop','iac','PROP THE THROTTLE OPEN',5,'starter',h=>h('iac')||h('egr')?{bad:1,t:'(Propped open, it runs. Let go, it dies.)',n:'THROTTLE PROPPED: RUNS'}:h('pwire')?{t:'(Propped open, it dies faster.)',n:'THROTTLE PROPPED: DIES'}:{t:'(It runs either way.)',n:'THROTTLE PROPPED: NO CHANGE'},{pre:flat12}),
+  xt('egrt','egr','PUSH THE EGR VALVE SHUT',8,'tick',h=>h('egr')?{bad:1,t:'(It was open. It moves about a quarter inch.)',n:'EGR: WAS OPEN AT IDLE'}:{t:'(It was already shut.)',n:'EGR: ALREADY SHUT'}),
+  xt('pickt','dist','PICKUP COIL, WIGGLE WIRES',10,'tick',h=>h('pick')?{bad:1,lcd:'OL',t:'(920 ohms. You move the wires. No reading.)',n:'PICKUP: OPEN WHEN MOVED'}:{lcd:'920',t:'(920 ohms. You move the wires. 920 ohms.)',n:'PICKUP: 920 OHMS'},{hot:1}),
+  xt('modt','dist','TEST THE MODULE',10,'beep',h=>{if(!h('mod'))return{lcd:'PASS',t:'(Module: PASS.)',n:'MODULE: PASS'};S.modn=(S.modn||0)+1;return S.modn<2?{lcd:'PASS',t:'(Module: PASS.)',n:'MODULE: PASS'}:{bad:1,lcd:'FAIL',t:'(Module: PASS. PASS. FAIL.)',n:'MODULE: PASS, PASS, FAIL'}},{hot:1}),
+  xt('coilt','coil','COIL RESISTANCE',8,'tick',()=>({lcd:'8.2K',t:'(Secondary: 8,200 ohms.)',n:'COIL: 8200 OHMS'}),{hot:1}),
+  xt('prime','relay','KEY ON, FEEL THE RELAY',3,'tick',h=>h('relay')?{bad:1,t:'(Nothing. You crank it nine seconds. Then it starts.)',n:'PUMP RELAY: NO CLICK'}:{t:'(It clicks. Two seconds later it clicks again.)',n:'PUMP RELAY: CLICKS TWICE'},{pre:flat12}),
+  xt('before','ufilter','PRESSURE BEFORE THE FILTER',12,'',h=>{const p=XPSI(h);return{bad:p<9||p>13,psi:p,t:'(Before the filter: '+p+' PSI.)',n:'BEFORE FILTER: '+p+' PSI'}},{pre:flat12}),
+  xt('pvolt','utank','VOLTS AT THE PUMP, RUNNING',12,'hum',h=>{const v=h('pwire')?'8.1V':'13.6V';return{bad:h('pwire'),lcd:v,t:'(At the pump: '+v.replace('V',' volts')+'.)',n:'PUMP VOLTAGE: '+v.replace('V',' V')}},{pre:flat12}),
+  xt('draw','fuse','MEASURE THE DRAW, KEY OFF',15,'tick',h=>{const a=xDraw(h);return{bad:+a>.05,lcd:a+'A',t:'(Key off: '+a+' amps.)',n:'KEY OFF DRAW: '+a+' A'}}),
+  xt('pull','fuse','PULL FUSES ONE AT A TIME',15,'tick',h=>h('sw')&&S.driven?{bad:1,lcd:xDraw(k=>k!=='sw'&&h(k))+'A',t:'(It drops at fuse 6. CARGO LAMP.)',n:'FUSE 6 DROPS THE DRAW'}:{lcd:xDraw(h)+'A',t:'(No change on any of them.)',n:'FUSES PULLED: NO CHANGE'}),
+  xt('lampt','lamp','TURN IT OFF, LOOK BACK',2,'tick',h=>h('sw')&&S.driven?{bad:1,t:'(Off. The light in the back is still on.)',n:'CARGO LAMP OFF: STAYS LIT'}:{t:'(Off. It is dark back there.)',n:'CARGO LAMP OFF: DARK'}),
+  xt('wig','key','RUN IT, WIGGLE THE KEY',5,'starter',h=>h('ign')?{bad:1,t:'(You touch the key. Everything goes out.)',n:'KEY WIGGLED: ALL POWER LOST'}:{t:'(Nothing happens.)',n:'KEY WIGGLED: NO CHANGE'},{pre:flat12})
+];
+const xDraw=h=>(.02+(h('diode')?.41:0)+(h('sw')&&S.driven?1.82:0)).toFixed(2); // the lamp switch only sticks after the truck has been driven
+const xp=(n,s,w,b)=>({n,s,w,k:2,b});
+const XPARTS={bat:xp('BATTERY','BATT','battery','BATTRY'),alt:xp('ALTERNATOR','ALT','alternator','ALTERN'),gnd:xp('GROUND CABLE','GROUND','ground','GROUND'),relay:xp('FUEL PUMP RELAY','RELAY','relay','RELAY'),
+  inj:xp('INJECTOR','INJ','throttle','INJECT'),gasket:xp('THROTTLE BASE GASKET','GASKET','throttle','GASKET'),reg:xp('PRESSURE REGULATOR','REG','fuel','REGULR'),iac:xp('IDLE AIR VALVE','IAC','iac','IDLE'),
+  o2:xp('OXYGEN SENSOR','O2','exhaust','OXYGEN'),ect:xp('COOLANT SENSOR','COOL','coolant','COOLNT'),ecmg:xp('COMPUTER GROUND WIRE','ECM GND','coolant','GROUND'),egr:xp('EGR VALVE','EGR','egr','E.G.R.'),
+  pick:xp('PICKUP COIL','PICKUP','dist','PICKUP'),mod:xp('IGNITION MODULE','MODULE','dist','MODULE'),coil:xp('IGNITION COIL','COIL','coil','COIL'),ign:xp('IGNITION SWITCH','IGN SW','key','IGN SW'),
+  filt:xp('FUEL FILTER','FILTER','ufilter','FILTER'),pump:xp('FUEL PUMP','PUMP','utank','F.PUMP'),pwire:xp('PUMP WIRING','PMP WIRE','utank','WIRING'),sw:xp('CARGO LAMP SWITCH','SWITCH','lamp','SWITCH'),
+  purge:xp('PURGE VALVE','PURGE','canister','PURGE')};
+const fresh=()=>S.min-S.hotAt<=45?null:{t:'(Everything is 64 degrees. It has to be driven first.)'};
+const XBTESTS=[
+  xt('pads','front','PULL WHEELS, MEASURE PADS',20,'ratchet',h=>h('pad')?{bad:1,lcd:'0.00IN',t:'(Left: 0.29 inches. Right: 0.00.)',n:'FRONT PADS: L 0.29, R 0.00'}:{lcd:used('pad')?'0.40IN':'0.31IN',t:used('pad')?'(Left: 0.40 inches. Right: 0.40.)':'(Left: 0.31 inches. Right: 0.30.)',n:'FRONT PADS: EVEN'},{open:'front'}),
+  xt('spin','front','SPIN AND ROCK BOTH HUBS',10,'creak',h=>h('hub')?{bad:1,t:'(Left: smooth. Right: it rumbles. It rocks.)',n:'FRONT HUBS: RIGHT IS LOOSE'}:h('hose')?{t:'(Tight. The right one is hard to turn.)',n:'FRONT HUBS: TIGHT, R DRAGS'}:{t:'(Smooth. No play.)',n:'FRONT HUBS: SMOOTH, TIGHT'},{open:'front'}),
+  xt('rot','front','HEAT GUN ON BOTH ROTORS',8,'beep',h=>h('hose')?{bad:1,lcd:'388F',t:'(Left: 142 degrees. Right: 388.)',n:'ROTORS: L 142 F, R 388 F'}:{lcd:'145F',t:'(Left: 142 degrees. Right: 145.)',n:'ROTORS: L 142 F, R 145 F'},{pre:fresh}),
+  xt('bleed','front','OPEN THE RIGHT BLEEDER',10,'hissy',h=>h('hose')?{bad:1,t:'(It squirts. The wheel lets go.)',n:'BLEEDER OPENED: WHEEL FREED'}:{t:'(It dribbles. Nothing changes.)',n:'BLEEDER OPENED: NO CHANGE'},{open:'front'}),
+  xt('shoes','rear','PULL DRUMS, MEASURE SHOES',25,'ratchet',h=>h('shoe')?{bad:1,lcd:'0.15IN',t:'(0.15 inches. The right ones are wet.)',n:'REAR SHOES: 0.15 IN, R WET'}:{lcd:'0.15IN',t:'(0.15 inches. Dry.)',n:'REAR SHOES: 0.15 IN, DRY'},{open:'rear',pre:()=>S.adj?null:(S.adj=1,{t:"(The drum won't come off. You back off the adjuster. Try again.)"})}),
+  xt('boot','rear','LIFT THE CYLINDER BOOTS',8,'tick',h=>h('cyl')?{bad:1,t:'(Left: dry. Right: it runs down your wrist.)',n:'WHEEL CYLINDERS: R LEAKS'}:{t:'(Dry.)',n:'WHEEL CYLINDERS: DRY'},{open:'rear'}),
+  xt('drumt','ucable','HEAT GUN ON BOTH REAR DRUMS',8,'beep',h=>h('cable')?{bad:1,lcd:'412F',t:'(Left: 128 degrees. Right: 412.)',n:'REAR DRUMS: L 128 F, R 412 F'}:{lcd:'131F',t:'(Left: 128 degrees. Right: 131.)',n:'REAR DRUMS: L 128 F, R 131 F'},{pre:fresh})
+];
+const XBPARTS={pad:xp('BRAKE PADS','PADS','front','PADS'),shoe:xp('BRAKE SHOES','SHOES','rear','SHOES'),hub:xp('WHEEL BEARING','BEARING','front','BEARNG'),cable:xp('PARKING CABLE','CABLE','ucable','CABLE'),
+  hose:xp('FRONT BRAKE HOSE','HOSE','front','HOSE'),cyl:xp('WHEEL CYLINDER','CYLINDER','rear','CYLNDR'),drum:{...xp('BRAKE DRUM','DRUM','rear','DRUMS'),k:0}};
+const SPEC=[['FUEL AND SENSORS','Fuel pressure 9 to 13 PSI','Block learn 128, limits 108-160','Idle air 5 to 30 counts','Manifold, idle 30 to 40 KPA','Throttle, idle 0.45 to 0.60 V','O2 crosses 450 mV when warm','Computer ground under 0.10 V','Pump voltage within 1 V of battery'],
+  ['ELECTRICAL','Load test over 9.6 V','Charging 13.8 to 14.7 V','AC at alternator under 0.40 V','Key off draw under 0.05 A','Ground drop, cranking under 0.50 V','Pickup coil 500 to 1500 ohms','Coil secondary 6000 to 30000 ohms','Module: test it hot, more than once'],
+  ['BRAKES','Pads, discard 0.030 IN','Shoes, discard 0.030 IN','Drum 9.50 IN, discard 9.59 IN','Side to side, hot within 100 F','Wet linings are not reused']];
+const symptom=a=>h=>{for(const[k,t]of a)if(h(k))return t;return''};
+const xn=(id,o)=>({...NIGHTS[id],man:SPEC,parts:XPARTS,tests:XTESTS,areas:['engine','under','cab'],...o});
+// cases: the two faults. d: what the driver says, by question number, right or wrong.
+const XN={
+  n1:xn('n1',{cases:[['inj','vac'],['reg','o2f']],scan:xscan('O2 SENSOR, LAST 8 SECONDS',(h,t)=>XO2(h,t)/1000),
+    d:[{0:['When I park.','It gets in the mail.'],1:['It idles fast.','I thought it was excited.']},{0:["When I'm driving.",'Mostly the left side.'],1:['Runs great.','People wave at the smoke.']}],
+    vb:symptom([['inj','Still smells.'],['reg','Still smells.'],['o2f','Less smell. Black smoke.'],['vac','No smell. It idles by itself, high.']])}),
+  n2:xn('n2',{cases:[['hub','cable'],['cyl','shoe'],['hose','pad']],tests:XBTESTS,parts:XBPARTS,areas:['front','rear','under'],scan:()=>{const f=ailing('hub')||ailing('cable')||ailing('pad')||ailing('shoe');return{...NIGHTS.n2.scan(f?'pad':null),codes:[]}},
+    d:[{0:['When I stop.','And when I go.'],1:['In front of me.','Everything is in front of me.']},{0:['In the morning.','Then it pulls.'],1:['It sounds like the front.',"I've never been back there."]},{0:['When I stop.','So I try not to.'],1:['Behind me.','Everything sounds like it is behind me.']}],
+    vb:symptom([['pad','Grinds in front. Only on the brakes.'],['hub','Grinds in front. On or off the brakes.'],['cable','Drags. Something is hot in back.'],['shoe','Grabs in back. Pulls right.'],['cyl','Pedal is lower than it was.']])}),
+  n3:xn('n3',{cases:[['bat','diode'],['sw','gnd']],scan:xscan('BATTERY VOLTS',(h,t)=>.66-(h('diode')?.1:0)+Math.sin(t*3)*.012+(h('diode')?Math.sin(t*41)*.07:0)),
+    d:[{0:['At night.','Also on weekends.'],1:['I leave the radio on.',"There isn't one."],3:['Some guy jumps it.','I thought it was you.']},{0:["Not when it's been sitting here.",'When I bring it back.'],1:['No.','I check. Then I go back and check.'],3:['Some guy jumps it. It just clicks.','I thought it was you.']}],
+    vb:symptom([['bat','Click.'],['gnd','Cranks slow. Then a click.'],['sw','Started. Slower than before.']])}),
+  n4:xn('n4',{cases:[['relay','egr'],['pwire','iac']],scan:xscan('ENGINE SPEED',(h,t)=>{const v=((t%7)+7)%7,d=h('egr')||h('iac')||h('pwire');return!d?xRpm(h,t):v<1.2?.12:v<4.2?Math.max(0,.55-Math.max(0,v-2)*.2):0}),
+    d:[{0:['It takes a long time.','Then it changes its mind.'],2:['No.','I was told not to touch the gas.']},{0:['It starts.','Then it thinks about it.'],2:['Yes.','Then no.']}],
+    vb:symptom([['egr','Started. Died at the gate.'],['iac','Started. Died at the gate.'],['pwire','Ran. Died on the hill.'],['relay','Cranked nine seconds. Then it ran.']])}),
+  n5:xn('n5',{cases:[['ecmg','pick'],['mod','ign']],scan:xscan('ENGINE SPEED',xRpm),
+    d:[{0:['Any time.','More at night. When the lights are on.'],1:['Just the engine.','The needles move first.']},{0:['When it gets warm.','And over bumps.'],1:['The engine.','And sometimes everything.']}],
+    vb:symptom([['mod','Died warm. Lights stayed on.'],['pick','Died warm. Lights stayed on.'],['ign','Died on a bump. Everything went out.'],['ecmg','It stumbles when the lights go on.']])})
+};
+for(const k in XN)XN[k].q=()=>NIGHTS[k].q(S.fault).map((q,i)=>{const d=(XN[k].d[S.case]||{})[i];return d?[q[0],d]:q});
+const N=()=>(expert()?XN:NIGHTS)[S.night],P_=id=>N().parts[id];
 const isHot=()=>S.min-S.warmAt<=60;
 const testsAt=w=>N().tests.filter(t=>t.w===w&&(real()||t.e)&&!(t.realOnly&&!real()));
 const partIds=()=>{const a=Object.keys(N().parts);if(real())return a;const e=N().easy,x=a.find(k=>!e.includes(k)&&(S.night!=='n1'||k==='o2'));return a.filter(k=>e.includes(k)||k===x)};
+const shelfIds=()=>{const a=partIds(),p=A.shelf||0;return a.length>5?a.slice(p*4,p*4+4):a}; // expert: the whole shelf, four at a time
 const partsAt=w=>partIds().filter(k=>P_(k).w===w);
 const used=id=>S.used.includes(id);
 const note=t=>{const k=t.split(':')[0];S.log=S.log.filter(l=>l.split(':')[0]!==k);S.log.push(t);announce(t)};
@@ -622,7 +715,7 @@ async function late(){ // realistic only: the shift ends at six whether the truc
 async function runTest(t){
   A.test=null;await spend(cost(t.m));
   const b=real()&&t.pre&&t.pre();if(b){sfx.tick();await say(null,b.t);return late()}
-  const cold=real()&&t.hot&&!isHot(),f=cold?null:fault(),o=t.r(f);
+  const cold=real()&&t.hot&&!isHot(),f=cold?null:fault(),o=t.r(!expert()?f:cold?()=>false:ailing);
   if(t.open)S.open[t.open]=1;
   A.lcd=o.lcd||'';A.psi=o.psi||0;A.tid=t.id;A.test=t.w;if(sfx[t.s])sfx[t.s]();await wait(1.5,true);
   await say(null,o.t);note(o.n+(cold?' COLD':''));S.done[t.id]={bad:!!o.bad,cold};
@@ -634,21 +727,27 @@ async function install(id){
   const p=P_(id);
   if(S.hand!==id){await say('MECHANIC',S.hand?"Wrong part. I'm holding the "+P_(S.hand).n.toLowerCase()+'.':'I need the part first.');return}
   A.test=null;sfx.ratchet();await spend(cost(30));S.hand=null;S.used.push(id);S.running=false;S.verified=false;
-  if(id===S.fault&&!S.fixed){if(S.duds>0){S.duds--;S.badOnes++}else S.fixed=true}
+  if(expert()){const c=S.faults.filter(k=>ailing(k)&&partFor(k)===id&&!(k==='shoe'&&ailing('cyl')));S.cured.push(...c);if(!c.length)S.wasted++;S.fixed=!fault()} // new shoes under a leaking cylinder are wet shoes
+  else if(id===S.fault&&!S.fixed){if(S.duds>0){S.duds--;S.badOnes++}else{S.fixed=true;S.cured=[S.fault]}}
   if(p.w==='front'||p.w==='rear')S.open[p.w]=1;
   note('REPLACED: '+S.used.map(k=>P_(k).s).join(' ').slice(-21));
-  await say(null,'('+p.n[0]+p.n.slice(1).toLowerCase()+' replaced. Verify it.)');await late();
+  await say(null,'('+p.n[0]+p.n.slice(1).toLowerCase()+(expert()?' replaced.)':' replaced. Verify it.)'));await late();
 }
 async function verify(){
-  if(!S.running)sfx.starter();S.open={};await spend(cost(N().vm));S.running=true;S.hotAt=S.warmAt=S.min;const f=fault();
+  if(!S.running)sfx.starter();S.open={};await spend(cost(N().vm));S.running=true;S.hotAt=S.warmAt=S.min;S.driven=1;const f=fault();if(expert())return verifyX();
   if(f){S.verified=false;const c=N().scan(f).code,b=N().vbad(f);note('ROAD TEST: '+b.toUpperCase().split('.')[0].slice(0,21));
     await say(null,'('+b+(c?' Code '+c+' came back.':'')+')');if(S.used.length)await say(null,'(Wrong part, or a bad one.)')}
   else{S.verified=true;note('ROAD TEST: GOOD');await say(null,N().vgood)}
   await late();
 }
-async function idleHot(){await spend(20);S.warmAt=S.min;S.running=true;const f=fault();
+async function verifyX(){ // says only what you would notice. It can feel fine and not be.
+  const b=N().vb(ailing),c=N().scan().codes;S.verified=!b;note('ROAD TEST: '+(b?b.toUpperCase().split('.')[0].slice(0,21):'GOOD'));
+  await say(null,b?'('+b+(c.length?' Code '+c.join(' and ')+'.':'')+')':N().vgood);await late();
+}
+async function idleHot(){await spend(20);S.warmAt=S.min;S.running=true;S.idles=(S.idles||0)+1;
+  const f=expert()&&ailing('mod')&&ailing('ign')?(S.idles%2?'mod':'ign'):fault();if(f==='ecmg'&&!ailing('pick'))return void(await say(null,'(It idles. It does not die. The needles move.)'),await late());
   if(!f)await say(null,'(It idles. It does not die.)');
-  else if(f==='ign'){A.dead=1;await say(null,'(It died. The scan tool went out with it.)');note('DIED WARM: ALL POWER LOST');A.dead=0}
+  else if(f==='ign'){A.dead=1;await say(null,'(It died. The scan tool went out with it.)');note('DIED, ALL OF IT: NO POWER');A.dead=0}
   else{await say(null,'(It died. Engine speed: 0. The scan tool stayed on.)');note('DIED WARM: SCAN TOOL STAYED ON')}
   await late()}
 
@@ -661,6 +760,7 @@ function cover(){
     if(bad)return[S.hand===S.fault?'You have the part. Take it to where you found the problem and put it in.':'You found it. Get a new '+P_(S.fault).n.toLowerCase()+' from the parts shelf.','Then put it in the truck, and test drive it.'];
     const t=N().tests.find(t=>t.e&&!S.done[t.id]);return[t?t.tip:'Look again.',({engine:'Open the hood.',front:'Tap the front wheel.',rear:'Tap the rear wheel.',cab:'Get in the cab.',under:'Get under it.'})[t&&areaOf(t.w)]||''];
   }
+  if(expert())return['You know where everything is.',['You always find one of them. R.T.','It drove fine when it left. J.','Three parts. I asked. D.W.'][ORDER.indexOf(S.night)%3]];
   h.push(['Look at all of it before you change any of it. R.T.','It has always been this truck. J.','Do not trust the first new one. D.W.'][ORDER.indexOf(S.night)%3]);
   if(n>=3||S.min>=210)h.push(N().hints[S.fault]);
   if(S.used.length>=2&&!S.fixed)h.push('I tried that one. Twice.');
@@ -669,20 +769,20 @@ function cover(){
 const areaOf=w=>({under:'under',cab:'cab',ufilter:'under',utank:'under',ucable:'under',fuse:'cab',lamp:'cab',key:'cab',dash:'cab',front:'front',rear:'rear'})[w]||'engine';
 
 // Which 3D pieces are in view, and what the labels and dials say.
-const TOOL={psi:'gauge',heat:'gun',clamp:'clamp',load:'mBat',charge:'mBat',volts:'mAlt',drop:'mGnd',prop:'prop',pickt:'mDis',modt:'mDis',coilt:'mCoi',pads:'fVern',shoes:'rVern',drumt:'uGun',before:'uGauge',draw:'cMeter',pull:'cMeter'};
+const TOOL={psi:'gauge',heat:'gun',clamp:'clamp',load:'mBat',charge:'mBat',volts:'mAlt',drop:'mGnd',prop:'prop',pickt:'mDis',modt:'mDis',coilt:'mCoi',pads:'fVern',shoes:'rVern',drumt:'uGun',before:'uGauge',draw:'cMeter',pull:'cMeter',egnd:'mEcm',ripple:'mAlt',unalt:'mAlt',pvolt:'uMeter',rot:'fGun'};
 const odometer=()=>{const b=S.night==='n5'?388.4:S.night==='n4'?20417.2:S.night==='n3'?61180.9:88214.6;return Math.max(0,b-(S.min-120)*.93-S.visits*1.7).toFixed(1).padStart(7,'0')};
 function sceneState(name){
   const v=id=>id+(used(id)?'1':'0'),on=A.test===name,tool=on&&TOOL[A.tid],f=fault(),a=areaOf(name);let g;
   if(name==='face')g=['face'];
-  else if(a==='under')g=['uBase','uTank',v('filt'),v('pump'),v('cable'),...(S.bootsOn?[S.bootsOn]:[])];
+  else if(a==='under')g=['uBase','uTank',v('filt'),used('pump')||used('pwire')?'pump1':'pump0',v('cable'),...(S.bootsOn?[S.bootsOn]:[])];
   else if(a==='cab')g=['cBase',v('sw'),v('ign')];
-  else if(a==='front')g=S.open.front?['fBase','fOpen',used('pad')?'pad1':S.fault==='pad'&&S.night==='n2'?'pad0':'padOk',...(used('hub')?['hub1']:[])]:['fBase','fWheel'];
-  else if(a==='rear')g=S.open.rear?['rBase','rOpen',used('shoe')?'shoe1':S.fault==='shoe'?'shoe0':'shoeOk']:['rBase','rWheel'];
-  else{g=['base',...['inj','reg','ect','purge','o2','bat','alt','coil','egr','iac','gnd'].map(v),used('mod')||used('pick')?'mod1':'mod0','pv',on&&A.tid==='unplug'?'conOut':'conIn',on&&A.tid==='vac'?'vacOff':'vacOn'];if(S.fault==='gnd'&&!used('gnd'))g.push('corr');if(A.dip&&name==='engine')g.push('dip')}
+  else if(a==='front')g=S.open.front?['fBase','fOpen',used('pad')?'pad1':isF('pad')&&S.night==='n2'?'pad0':'padOk',...(used('hub')?['hub1']:[])]:['fBase','fWheel'];
+  else if(a==='rear')g=S.open.rear?['rBase','rOpen',used('shoe')?'shoe1':isF('shoe')&&!expert()?'shoe0':'shoeOk']:['rBase','rWheel'];
+  else{g=['base',...['inj','reg','ect','purge','o2','bat','alt','coil','egr','iac','gnd'].map(v),used('mod')||used('pick')?'mod1':'mod0',v('relay'),'pv',on&&A.tid==='unplug'?'conOut':'conIn',on&&A.tid==='vac'?'vacOff':'vacOn'];if(isF('gnd')&&!used('gnd'))g.push('corr');if(A.dip&&name==='engine')g.push('dip')}
   if(tool)g.push(tool);
   return{g,no:N().truck,lid:N().lid,red:S.used.length>0,redT:N().red,psi:on?A.psi:0,lcd:on?A.lcd:'',cab:a==='cab',odo:a==='cab'?odometer():0,fuel:.35,volt:S.running?(f==='alt'?.38:.62):.4,cel:S.running?N().scan(f).code>0:true,brk:S.night==='n2'};
 }
-const sceneFx={drip:()=>A.tid==='unplug'&&fault()==='inj'};
+const sceneFx={drip:()=>A.tid==='unplug'&&ailing('inj')};
 
 // ---------------------------------------------------------------- 6b views
 const SIGN=[0,8,5,-6,9,7,14,-9,18,6,23,-2,28,5,34,-7,40,4,58,1]; // your signature
@@ -694,13 +794,13 @@ const DRV=()=>+S.night[1];
 const unfixed=()=>ORDER.filter(k=>G.rec[k]&&!G.rec[k].fixed&&k!==S.night);
 
 const stackRows=a=>a.map((q,i)=>row(i+1,356-30*(a.length-i),q[0],q[1],q[2]||{}));
-const LABEL={throttle:'Throttle body',fuel:'Fuel line',coolant:'Coolant sensor',canister:'Vapor canister',exhaust:'Exhaust',battery:'Battery',alternator:'Alternator',ground:'Ground cable',iac:'Idle air valve',egr:'EGR valve',dist:'Distributor',coil:'Ignition coil',ufilter:'Fuel filter',utank:'Fuel tank',ucable:'Parking brake',fuse:'Fuse panel',lamp:'Lamp switch',key:'Ignition',front:'Front wheel',rear:'Rear wheel'};
+const LABEL={throttle:'Throttle body',fuel:'Fuel line',coolant:'Coolant sensor',canister:'Vapor canister',exhaust:'Exhaust',battery:'Battery',alternator:'Alternator',ground:'Ground cable',iac:'Idle air valve',egr:'EGR valve',dist:'Distributor',coil:'Ignition coil',ufilter:'Fuel filter',utank:'Fuel tank',ucable:'Parking brake',fuse:'Fuse panel',lamp:'Lamp switch',key:'Ignition',relay:'Fuel pump relay',front:'Front wheel',rear:'Rear wheel'};
 // Where things are if there is no 3D: x, y, w, h on the drawn version.
-const FLAT={throttle:[114,112,92,84],fuel:[220,104,68,76],coolant:[122,222,78,54],canister:[20,196,72,98],exhaust:[216,226,80,78],lid:[20,88,78,84],battery:[236,84,70,60],alternator:[210,306,60,44],ground:[212,160,50,40],iac:[150,196,48,24],egr:[164,84,46,26],dist:[96,196,44,40],coil:[98,160,40,30],dip:[186,270,30,40],ufilter:[30,90,90,60],utank:[30,170,110,70],ucable:[190,200,100,70],fuse:[220,190,80,60],lamp:[220,120,80,50],key:[150,250,60,60],dash:[90,110,110,60]};
+const FLAT={throttle:[114,112,92,50],fuel:[208,66,30,56],coolant:[122,250,78,44],canister:[20,196,60,70],exhaust:[222,236,60,60],lid:[20,88,78,84],battery:[250,90,56,52],alternator:[216,306,60,44],ground:[222,150,50,40],iac:[150,168,48,24],egr:[150,82,46,26],dist:[86,206,50,38],coil:[92,166,44,30],relay:[250,56,50,28],dip:[186,270,30,30],ufilter:[30,90,90,60],utank:[30,170,110,70],ucable:[190,200,100,70],fuse:[220,190,80,60],lamp:[220,120,80,50],key:[150,250,60,60],dash:[90,110,110,60]};
 const flat=k=>{const[x,y,w,h]=FLAT[k];return{x,y,w,h}};
 const overSpots=(over,list)=>list.filter(k=>testsAt(k).length||partsAt(k).length).map(k=>({...BAY.spot(k,flat(k),over),label:LABEL[k],act:()=>go(k,false)}));
 const partView=(w,over)=>({title:LABEL[w],
-  spots:()=>[...stackRows([...testsAt(w).map(t=>[t.l+' '+cost(t.m)+'M',()=>runTest(t),{done:!!S.done[t.id]}]),...partsAt(w).map(id=>['REPLACE '+P_(id).n+' '+cost(30)+'M',()=>install(id),{done:S.hand!==id}])]),backTo(over),...paper()],
+  spots:()=>[...stackRows([...testsAt(w).map(t=>[t.l+' '+cost(t.m)+'M',()=>runTest(t),{done:!!S.done[t.id]}]),...partsAt(w).filter(id=>!expert()||S.hand===id).map(id=>['REPLACE '+P_(id).n+' '+cost(30)+'M',()=>install(id),{done:S.hand!==id}])]),backTo(over),...paper()],
   enter(){A.test=null;amb({hum:.05})},
   draw(){ // only seen without 3D
     clear(C.dark);const on=A.test===w;P(C.steelD,[24,40,296,34,300,226,20,230]);
@@ -715,7 +815,7 @@ const partView=(w,over)=>({title:LABEL[w],
 const VIEWS={
   title:{title:'Dead Letter Office. Vehicle maintenance.',spots(){const sv=loadRun(),r=[];
       if(sv)r.push(['CONTINUE: '+(NIGHTS[sv.step]||NIGHTS.n1).title,()=>{G=sv;resolveEnd('go')}]);
-      r.push(['EASY: SAYS WHAT IT MEANS',()=>{newRun('easy');resolveEnd('go')}],['REALISTIC: READ THE MANUAL',()=>{newRun('real');resolveEnd('go')}]);
+      r.push(['EASY: SAYS WHAT IT MEANS',()=>{newRun('easy');resolveEnd('go')}],['REALISTIC: READ THE MANUAL',()=>{newRun('real');resolveEnd('go')}],['EXPERT: YOU WORK HERE',()=>{newRun('expert');resolveEnd('go')}]);
       return r.map((q,i)=>row(i+1,396-31*(r.length-i),q[0],q[1]))},draw(){
     sky([C.sky0,C.sky1,C.sky2],0,230);stars(0,0,160);
     P(C.hill2,[-5,214,60,200,140,212,230,196,325,212,325,250,-5,250],{w:1});box(C.road,0,244,W,H);
@@ -848,21 +948,22 @@ const VIEWS={
 
   shelf:{title:'The parts shelf',
     enter(){amb({hum:.06})},
-    spots:()=>[...partIds().map((id,i)=>row(i+1,206+i*29,(S.hand===id?'PUT BACK ':'TAKE ')+P_(id).n+(S.hand===id?'':'  ('+S.stock[id]+')'),async()=>{
+    spots:()=>[...shelfIds().map((id,i)=>row(i+1,206+i*29,(S.hand===id?'PUT BACK ':'TAKE ')+P_(id).n+(S.hand===id?'':'  ('+S.stock[id]+')'),async()=>{
         if(S.hand===id){S.stock[id]++;S.hand=null;sfx.tick();return}
         if(!S.stock[id]){await say(null,id==='drum'?'(Drums: no.)':'(Out of stock.)');return}
+        if(expert()&&S.used.length>=3){await say('SUPERVISOR',"That's three. You get three.");return}
         if(S.hand)S.stock[S.hand]++;S.stock[id]--;S.hand=id;sfx.paper();
-        if(real()&&!S.dudNote&&S.used.length){S.dudNote=1;await say(null,'(Written on the shelf: FIRST ONE IS USUALLY BAD.)')}
-      },{done:!S.stock[id]&&S.hand!==id})),backTo('bay'),...paper()],
+        if(real()&&!expert()&&!S.dudNote&&S.used.length){S.dudNote=1;await say(null,'(Written on the shelf: FIRST ONE IS USUALLY BAD.)')}
+      },{done:!S.stock[id]&&S.hand!==id})),...(partIds().length>5?[row(5,322,'MORE PARTS  ('+((A.shelf||0)+1)+' OF '+Math.ceil(partIds().length/4)+')',()=>{A.shelf=((A.shelf||0)+1)%Math.ceil(partIds().length/4);sfx.tick()})]:[]),backTo('bay'),...paper()],
     draw(){
       clear(C.dark);R(C.brownD,-5,-5,330,220);for(let k=0;k<2;k++){R(C.dark,10,20+k*92,300,80);R(C.brown,4,96+k*92,312,10)}
-      partIds().forEach((id,i)=>{for(let n=0;n<S.stock[id];n++){const x=20+(i%3)*98+n*7,y=48+Math.floor(i/3)*92-n*6;R(n?C.paperS:C.brown,x,y,74,48);if(n===S.stock[id]-1){R(C.paper,x+6,y+10,60,18,{w:1});T(P_(id).b,x+11,y+12,C.paperInk);T('LOW BID',x+9,y+31,C.redD)}}});
+      shelfIds().forEach((id,i)=>{for(let n=0;n<S.stock[id];n++){const x=20+(i%3)*98+n*7,y=48+Math.floor(i/3)*92-n*6;R(n?C.paperS:C.brown,x,y,74,48);if(n===S.stock[id]-1){R(C.paper,x+6,y+10,60,18,{w:1});T(P_(id).b,x+11,y+12,C.paperInk);T('LOW BID',x+9,y+31,C.redD)}}});
       R(C.paper,216,136,84,40,{w:1});T('BRAKE',238,139,C.paperInk);T('DRUMS: NO',222,155,C.red);box(C.black,0,202,W,H);
     }},
 
   engine:{title:'The engine',
     enter(){A.test=null;A.dip=0;amb({hum:.05})},
-    spots:()=>[...overSpots('engine',['throttle','fuel','coolant','canister','exhaust','battery','alternator','ground','iac','egr','dist','coil']),
+    spots:()=>[...overSpots('engine',['egr','ground','throttle','fuel','coolant','canister','exhaust','battery','alternator','iac','dist','coil','relay']),
       {...BAY.spot('lid',flat('lid')),label:'Air cleaner lid',act:()=>go('lid',false)},
       ...(N().dip?[{...BAY.spot('dip',flat('dip')),label:'Dipstick',act:async()=>{await say(null,'(You pull the dipstick.)');A.dip=1;sfx.creak();await wait(1.2,true);await say(null,'(It keeps coming.)');await say(null,'(It is dry the whole way.)');A.dip=0;await say(null,'(You put it back.)');if(S.night==='n5'&&!S.dipped)await say('MECHANIC','Same as the other one.');S.dipped=1}}]:[]),
       backTo('bay',true),...paper()],
@@ -903,7 +1004,7 @@ const VIEWS={
       d.rows.forEach(([a,b],i)=>{T(a,36,26+i*14,LCDD);T(b,284-b.length*8,26+i*14,LCDT)});
       box(LCDD,36,183,248,1);T(d.lab,36,186,LCDD);const t0=Math.floor(now*30);
       for(let x=0;x<248;x++){box(LCDT,36+x,246-d.tr((t0-248+x)/30)*42,1,2);if(S.night==='n1'&&x%6===0)box(LCDD,36+x,246-.45*42,2,1)}
-      T(d.code?'CODE '+d.code+'  '+CODES[d.code]:'NO CODES',36,255,LCDT);
+      T(d.codes&&d.codes.length>1?'CODES '+d.codes.join('  '):d.code?'CODE '+d.code+'  '+CODES[d.code]:'NO CODES',36,255,LCDT);
     }},
 
   close:{title:'Closing the work order',spots(){const f=async n=>{sfx.stamp();S.filed=n;await wait(.5);
@@ -918,7 +1019,7 @@ const VIEWS={
   sheet:{title:'The finished work order',spots:()=>[],draw(){
     clear(C.brownD);R(C.paper,14,14,292,372);TC('SHIFT RECORD',160,26,C.paperInk,2);L(C.paperInk,[28,58,292,57],2);
     const t=S.min-120,ok=S.fixed;
-    const rows=[['TRUCK',S.filed||'NOT SAID'],['CONCERN',N().title.slice(0,21)],['CAUSE',ok?P_(S.fault).n:'NOT FOUND'],['PARTS USED',String(S.used.length)],['PARTS BAD',S.badOnes?S.badOnes+' (NEW)':'0'],
+    const rows=[['TRUCK',S.filed||'NOT SAID'],['CONCERN',N().title.slice(0,21)],['CAUSE',expert()?(ok?S.faults.map(k=>P_(partFor(k)).s).join(' + '):S.cured.length?'HALF OF IT':'NOT FOUND'):ok?P_(S.fault).n:'NOT FOUND'],['PARTS USED',String(S.used.length)],expert()?['WASTED',String(S.wasted)]:['PARTS BAD',S.badOnes?S.badOnes+' (NEW)':'0'],
       ['VERIFIED',S.verified?'YES':'NO'],['TIME',Math.floor(t/60)+':'+String(t%60).padStart(2,'0')+' OF 4:00'],['ADDRESSED',ok?'YES':'NO'],['MECHANIC','']];
     rows.forEach(([a,b],i)=>{if(A.sheet>i){T(a,30,70+i*27,C.brownD);T(b,124,70+i*27,C.paperInk);if(i===8){signature(128,292,C.blueD);signature(206,292,C.blueD)}}});
     if(A.sheet>9){R(null,86,328,150,32,{ink:C.red,w:3});TC('THANK YOU !!!',161,337,C.red)}
@@ -951,13 +1052,13 @@ const VIEWS={
     if(A.sheet>5){TC('MECHANIC',120,304,C.dim);signature(164,308,C.white)}if(A.sheet>6)TC('ENDINGS: '+loadEnds().length+' OF 3',160,330,C.whiteD);
   }}
 };
-for(const w of['throttle','fuel','coolant','canister','exhaust','battery','alternator','ground','iac','egr','dist','coil'])VIEWS[w]=partView(w,'engine');
+for(const w of['throttle','fuel','coolant','canister','exhaust','battery','alternator','ground','iac','egr','dist','coil','relay'])VIEWS[w]=partView(w,'engine');
 for(const w of['ufilter','utank','ucable'])VIEWS[w]=partView(w,'under');
 for(const w of['fuse','lamp','key'])VIEWS[w]=partView(w,'cab');
 for(const w of['front','rear'])VIEWS[w]=partView(w,'bay');
 const ENDS={stay:['COULD NOT DUPLICATE','You took the next one.'],die:['KEEPS DYING','You got as far as the gate.'],out:['DELIVERED','You took it out.']};
 const orderNo=()=>S.back?N().truck:S.swap?N().truck:N().order;
-const pages=()=>[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),[(N().man.length+1)+'. REPLACING PARTS','Change one thing. Test drive it. Look again.','If it comes back, repeat the test. If it fails the same way, the new part is bad.',N().last]];
+const pages=()=>expert()?[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),['4. EVERYTHING ELSE','(These pages have been cut out.)',N().last]]:[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),[(N().man.length+1)+'. REPLACING PARTS','Change one thing. Test drive it. Look again.','If it comes back, repeat the test. If it fails the same way, the new part is bad.',N().last]];
 function lidArt(x,y,r,big){E(C.steelD,x,y,r,r*.96,{n:big?28:18});E(C.dark2,x,y,r*.92,r*.88,{w:big?2:1,n:big?28:18});E(C.steelD,x,y,r*.12,r*.12)}
 function throttleArt(x,y,r){E(C.steelL,x,y,r*1.15,r,{n:24});E(C.steelD,x,y,r*.9,r*.76,{n:24});E(C.black,x,y+r*.1,r*.66,r*.52);L(C.brass,[x-r*.6,y+r*.14,x+r*.6,y+r*.14],2);R(C.steel,x-r*.2,y-r*.62,r*.4,r*.62)}
 
@@ -1129,6 +1230,7 @@ const BAY=(()=>{
     grp('pad1');at(mm(RZ(.5),T3(3.05,0,0)),()=>{for(const s of[1,-1]){box3(-.05,0,s*.62,1.35,2.3,.09,.03,fresh(X.cast));box3(-.08,0,s*.5,1.2,2.2,.18,.03,fresh(X.lining))}});
     grp('padOk');at(mm(RZ(.5),T3(3.05,0,0)),()=>{for(const s of[1,-1]){box3(-.05,0,s*.6,1.35,2.3,.09,.03,X.cast);box3(-.08,0,s*.49,1.2,2.2,.13,.03,X.lining)}});
     grp('pad0');at(mm(RZ(.5),T3(3.05,0,0)),()=>{for(const s of[1,-1])box3(-.05,0,s*.47,1.35,2.3,.1,.03,X.rotor)});for(let i=0;i<9;i++)at(Z2(),()=>move(0,.402,0,()=>ring(2.35+i*.15,.012+(i%3)*.007,X.rust,64,6)));
+    grp('fGun');gun(mm(T3(1.7,1.9,2.6),mm(RY(.5),RX(.1))));
     grp('fVern');vern(mm(T3(1.6,3.9,1.6),RZ(-.35)));
     grp('hub1');at(mm(T3(0,0,1),Z2()),()=>lathe([[.8,.05],[.8,.6],[.72,.74],[0,.8]],fresh(X.zinc),36));
   }
@@ -1154,6 +1256,7 @@ const BAY=(()=>{
     rep('pump',()=>move(-4.4,3.85,3.3,()=>{rbox(1.1,.34,.7,.08,X.plastic);box3(0,.0,.4,.4,.24,.3,.05,X.brass);tube([[.3,0,.4],[.65,0,.7],[.65,0,1.6]],.09,X.hose);tube([[-.3,.1,.3],[-.5,.4,.9],[-.4,.9,1.2]],.05,X.rubber)}));
     rep('cable',()=>{for(const s of[-1,1])along([s*5.3,2.3,-3.55],[s*.6,.2,-.4],()=>cyl(.17,.55,X.steel,.03,16))});
     grp('uGauge');tube([[-3.75,3.75,5.0],[-3.6,3.0,5.2],[-2.6,2.5,6.2],[-2.3,2.5,6.7]],.1,X.rubber);dialG(mm(T3(-2.1,2.45,7.0),mm(RZ(.1),RX(1.35))),.72);
+    grp('uMeter');meter(mm(T3(-3.5,2.0,4.3),mm(RY(.1),RX(1.2))),[-3.7,3.3,2.0],[-3.2,3.4,1.2],.8);
     grp('uGun');gun(mm(T3(3.1,1.7,-.2),mm(RY(.35),RX(.1))));
     grp('boots');boots(4.0,-11.5,.12);
     grp('boots2');boots(-1.6,-9.6,.0);
@@ -1311,6 +1414,8 @@ const BAY=(()=>{
     rep('iac',()=>at(mm(T3(-1.3,3.34,.82),RX(1.57)),()=>{cyl(.27,.62,X.steel,.03);move(0,.6,0,()=>{lathe([[.28,0],[.28,.12],[.2,.18],[0,.18]],X.zinc,22);move(0,.2,0,()=>rbox(.36,.24,.3,.05,X.plastic))})}));
     rep('gnd',()=>{tube([[3.75,3.62,1.2],[3.2,3.75,1.5],[2.6,3.3,2.2],[1.9,2.5,2.9]],.15,X.rubber,{seg:14});bolt(1.9,2.5,2.9,.15);move(3.78,3.52,1.22,()=>{cyl(.2,.24,X.brass,.03,18)})});
     grp('corr');for(let i=0;i<46;i++){const a=h1(i)*6.28,r=.12+h1(i+99)*.26;move(3.8+Math.cos(a)*r,3.48+h1(i*3)*.22,1.25+Math.sin(a)*r,()=>ball(.045+h1(i*7)*.06,mat([.34,.52,.44],.9,0,0,0,.4,30),8))}
+    rep('relay',()=>{box3(-4.55,4.05,-3.1,.62,.5,.5,.06,X.plastic);box3(-4.55,3.72,-3.1,.5,.2,.4,.04,X.dark);bolt(-4.1,3.85,-3.1,.09);tube([[-4.55,3.7,-3.0],[-4.6,3.3,-2.7],[-4.2,2.9,-2.2]],.08,X.hose)});
+    grp('mEcm');meter(mm(T3(-1.3,4.6,4.3),mm(RY(.1),RX(-.85))),[-.2,3.05,3.3],[1.95,2.75,2.95],.75);
     grp('mBat');meter(mm(T3(2.3,4.7,1.9),mm(RY(.15),RX(-.75))),[3.85,3.75,1.25],[3.85,3.75,-.82],.85);
     grp('mAlt');meter(mm(T3(1.2,4.4,4.6),mm(RY(.1),RX(-.85))),[2.4,2.3,5.0],[3.3,2.9,3.4],.8);
     grp('mGnd');meter(mm(T3(2.2,4.8,3.4),mm(RY(.15),RX(-.8))),[1.95,2.75,2.95],[3.8,3.75,1.25],.8);
@@ -1440,7 +1545,7 @@ const BAY=(()=>{
     engine:{e:[0,16.4,9.4],t:[0,2.3,-.15],f:.735,sy:.1},throttle:{e:[-1.5,9.6,3.7],t:[-1,3.35,-.35],f:.62,sy:.36},fuel:{e:[-1.5,8.9,2.2],t:[-2.0,3.3,-2.7],f:.68,sy:.22},coolant:{e:[-1.5,7.4,7.2],t:[-.05,3.1,3.05],f:.68,sy:.32},
     canister:{e:[-2.8,8.6,7.2],t:[-3.7,2.95,2.5],f:.74,sy:.32},exhaust:{e:[4.1,8.4,5.6],t:[2.7,2.3,.55],f:.72,sy:.34},lid:{e:[-3.45,10.6,1.4],t:[-3.85,3.72,-1.12],f:.52,sy:.06},
     battery:{e:[2.6,9.8,5.2],t:[3.5,3.4,.5],f:.7,sy:.3},alternator:{e:[1.6,8.4,9.4],t:[2.5,2.6,4.2],f:.7,sy:.3},ground:{e:[1.7,9.2,7.2],t:[2.8,3.2,2.1],f:.7,sy:.3},iac:{e:[-1.9,8.2,6.0],t:[-1.1,3.3,.6],f:.6,sy:.36},egr:{e:[.7,9.6,-.9],t:[-.7,3.2,-1.75],f:.62,sy:.34},
-    dist:{e:[-2.7,8.4,7.4],t:[-2.8,2.7,2.2],f:.66,sy:.32},coil:{e:[-3.5,7.6,5.6],t:[-3.5,2.5,.9],f:.62,sy:.34},
+    dist:{e:[-2.7,8.4,7.4],t:[-2.8,2.7,2.2],f:.66,sy:.32},relay:{e:[-3.4,8.2,.6],t:[-4.3,3.8,-3.0],f:.6,sy:.3},coil:{e:[-3.5,7.6,5.6],t:[-3.5,2.5,.9],f:.62,sy:.34},
     front:{s:'front',e:[-3.6,2.2,15.5],t:[.2,.1,0],f:.72,sy:.42},rear:{s:'rear',e:[3.6,2.0,15.5],t:[.3,-.2,0],f:.72,sy:.34},
     under:{s:'under',e:[-1.2,1.0,14.0],t:[-.6,3.3,-3],f:.92,sy:-.2},ufilter:{s:'under',e:[-2.6,1.0,10.8],t:[-3.4,3.6,6.2],f:.74,sy:.3},utank:{s:'under',e:[-2.6,.9,8.6],t:[-4.2,3.55,2.8],f:.74,sy:.32},ucable:{s:'under',e:[.8,1.0,5.6],t:[2.9,2.7,-2.6],f:.86,sy:.3},
     cab:{s:'cab',e:[-.3,8.3,8.4],t:[-.7,4.6,-2.4],f:.92,sy:.08},fuse:{s:'cab',e:[3.6,5.4,3.6],t:[4.2,3.0,-1.5],f:.78,sy:.32},lamp:{s:'cab',e:[4.0,5.0,2.4],t:[4.4,3.75,-1.6],f:.6,sy:.34},key:{s:'cab',e:[2.4,5.6,4.4],t:[2.1,2.6,-.7],f:.72,sy:.3},dash:{s:'cab',e:[1,7.4,2.6],t:[1,3.9,-1.6],f:.8,sy:.1},
@@ -1508,8 +1613,8 @@ const BAY=(()=>{
     const lz={coolant:[-.12,3.35,3.35],rear:[1.2,1.5,1.1],ucable:[5.6,2.9,-3.5]}[name],rd=lz&&A.test===name?[...proj(name,lz).slice(0,2),wW*.007]:[0,0,0];gl.uniform3fv(o.u.dot3,rd);
     gl.bindVertexArray(buf.none);gl.drawArrays(gl.TRIANGLES,0,3);cg.style.visibility='visible';
   }
-  const ANCH={throttle:[[-1,3.6,-.3],60,58],fuel:[[-2.1,2.9,-2.95],48,52],coolant:[[-.45,3.1,3.1],58,48],canister:[[-4.15,3,2.9],70,66],exhaust:[[2.9,2.1,.4],50,80],lid:[[-3.95,3.8,-1.15],72,66],
-    battery:[[4.25,3.3,-.1],66,62],alternator:[[3.4,2,4.3],58,50],ground:[[2.75,3.4,1.95],44,40],iac:[[-1.3,3.4,1.2],40,36],egr:[[-.9,3.2,-1.75],36,34],dist:[[-2.35,2.6,1.75],54,46],coil:[[-3.35,2.4,.5],44,40],dip:[[2.3,3.85,3.2],38,36],
+  const ANCH={throttle:[[-1,3.6,-.3],60,58],fuel:[[-2.1,2.9,-2.95],48,52],coolant:[[-.45,3.1,3.1],58,48],canister:[[-4.15,3,2.9],70,66],exhaust:[[2.9,2.1,-.7],44,62],lid:[[-3.95,3.8,-1.15],72,66],
+    battery:[[4.25,3.3,-.1],66,62],alternator:[[3.4,2,4.3],58,50],ground:[[2.75,3.4,1.95],44,40],iac:[[-1.3,3.4,1.2],40,36],egr:[[-.9,3.2,-1.75],36,34],dist:[[-2.35,2.6,1.75],54,46],coil:[[-3.35,2.4,.5],44,40],relay:[[-4.55,4.05,-3.1],44,40],dip:[[2.3,3.85,3.2],38,36],
     ufilter:[[-3.75,3.85,6.3],64,54],utank:[[-4.4,3.4,1.8],70,56],ucable:[[4.6,2.6,-3.4],70,60],fuse:[[4.7,2.45,-1.5],60,54],lamp:[[4.5,3.8,-1.4],52,42],key:[[2.25,2.3,-.3],50,52],dash:[[1,4.2,-1.4],104,52]};
   return{init,get ok(){return ok},has:n=>ok&&!!CAM[n],draw,hide(){if(cg.style.visibility!=='hidden')cg.style.visibility='hidden'},
     // refine a wide view ahead of time, while the player is still in the garage
@@ -1527,11 +1632,13 @@ const lines=async a=>{for(const[w,t]of a)await say(WHO[w]||null,t)};
 const choice=()=>new Promise(r=>resolveEnd=r);
 const cut=async(v,o,a={})=>{await tween('fade',1,o||.4);view=VIEWS[v];amb(a);for(let i=0;i<40&&!BAY.ready(v);i++)await wait(.05);await tween('fade',0,o||.4)};
 async function record(){A.sheet=0;await cut('sheet',.4,{hum:.03});for(let i=1;i<=9;i++){A.sheet=i;sfx.tick();await wait(.35,true)}await wait(.4,true);A.sheet=10;sfx.stamp();
-  announce('Shift record. Cause: '+(S.fixed?P_(S.fault).n:'not found')+'. Addressed: '+(S.fixed?'yes':'no')+'.');await wait(8,true)}
+  announce('Shift record. Cause: '+(S.fixed?S.faults.map(k=>P_(expert()?partFor(k):k).n).join(' and '):'not found')+'. Addressed: '+(S.fixed?'yes':'no')+'.');await wait(8,true)}
 
 async function shift(id,back){
   const old=G.rec[id];resetShift(id,back);const n=N(),pool=real()?n.faults:n.easy;
   S.fault=back?old.fault:pool.includes(TEST.f)?TEST.f:pool[Math.floor(Math.random()*pool.length)];S.duds=real()&&(id==='n1'||Math.random()<.5)?1:0;if(TEST.f)S.duds=real()?1:0;
+  if(expert()){const c=n.cases,i=back?old.case:TEST.f in c?+TEST.f:Math.floor(Math.random()*c.length);S.case=i;S.faults=[...c[i]];S.cured=back?[...(old.cured||[])]:[];S.fault=S.faults[0];S.duds=0;S.charged=id!=='n3'}
+  else S.faults=[S.fault];
   G.step=back?'back':id;saveRun();
   busy++;view=VIEWS.card;amb({});await tween('fade',0,.5);sfx.clunk();await wait(2.2,true);await cut('punch',.4,{hum:.06});busy--;
   await choice();busy++;
@@ -1540,7 +1647,7 @@ async function shift(id,back){
   sfx.paper();A.from='bay';await cut('order',.25,{hum:.05});await wait(5,true);busy--;
   await go('bay');
   await choice();busy++;
-  G.rec[id]={fixed:S.fixed,filed:S.filed,truck:n.truck,fault:S.fault,used:(old?old.used:0)+S.used.length};
+  G.rec[id]={fixed:S.fixed,filed:S.filed,truck:n.truck,fault:S.fault,case:S.case,cured:S.cured,used:(old?old.used:0)+S.used.length};
   await record();
   if(id==='n5'){busy--;return}
   S.post=back?-1:2;S.hood=false;S.open={};await cut('choice',.4,{});await wait(.8,true);
@@ -1585,13 +1692,13 @@ const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){retu
 const loadRun=()=>{const r=store.get('dlo.run');return r&&r.rec&&(r.step==='back'||NIGHTS[r.step])?r:null},saveRun=()=>store.set('dlo.run',G),clearRun=()=>store.set('dlo.run',null);
 const loadEnds=()=>store.get('dlo.ends')||[],addEnd=e=>{const a=loadEnds();if(!a.includes(e))store.set('dlo.ends',[...a,e])};
 const newRun=mode=>{G={mode,step:'n1',rec:{}}};
-// For testing: #real,n3,alt in the address starts that night with that fault.
+// For testing: #real,n3,alt in the address starts that night with that fault. #expert,n3,1 starts it with case 1.
 const TEST={};{const[m,n,f]=location.hash.slice(1).split(',');if(NIGHTS[n])Object.assign(TEST,{m,n,f})}
 async function game(){
   for(;;){
     D=K=null;sel=-1;resetShift('n1');view=VIEWS.title;amb({wind:.12,hum:.02});await tween('fade',0,.6);
     await choice();busy++;await tween('fade',1,.3);busy--;
-    if(TEST.n){G.mode=TEST.m==='real'?'real':'easy';G.step=TEST.n;for(const k of ORDER)if(k<TEST.n&&!G.rec[k])G.rec[k]={fixed:k!=='n2',truck:NIGHTS[k].truck,fault:NIGHTS[k].easy[0],used:1}}
+    if(TEST.n){G.mode=['real','expert'].includes(TEST.m)?TEST.m:'easy';G.step=TEST.n;for(const k of ORDER)if(k<TEST.n&&!G.rec[k])G.rec[k]={fixed:k!=='n2',truck:NIGHTS[k].truck,fault:NIGHTS[k].easy[0],case:0,cured:[],used:1}}
     const from=G.step;
     for(const id of ORDER.slice(0,4))if(from!=='back'&&id>=from)await shift(id);
     const b=ORDER.slice(0,4).find(k=>!G.rec[k].fixed);
