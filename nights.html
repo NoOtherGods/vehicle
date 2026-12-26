@@ -629,28 +629,16 @@ const xt=(id,w,l,m,s,r,o={})=>({id,w,l,m,s,r,...o});
 const flat12=()=>S.charged?null:{t:'(It only clicks. The battery is flat.)'};
 const XTESTS=[
   xt('unplug','throttle','UNPLUG INJECTOR, CRANK',10,'crank',h=>h('inj')?{bad:1,t:'(Unplugged. It is still dripping fuel.)',n:'INJECTOR UNPLUGGED: DRIPS'}:{t:'(Unplugged. Dry.)',n:'INJECTOR UNPLUGGED: DRY'},{pre:flat12}),
-  xt('spray','throttle','SPRAY AROUND THE BASE, IDLING',6,'hissy',h=>h('vac')?{bad:1,t:'(The idle changes when you spray the back edge.)',n:'BASE SPRAYED: IDLE CHANGES'}:{t:'(The idle does not change.)',n:'BASE SPRAYED: NO CHANGE'},{pre:flat12}),
   xt('psi','fuel','FUEL PRESSURE',12,'',h=>{const p=XPSI(h);return{bad:p<9||p>13,psi:p,t:'(Running: '+p+' PSI.)',n:'FUEL PRESSURE: '+p+' PSI'}},{pre:flat12}),
-  xt('heat','coolant','HEAT GUN ON THE HOUSING',5,'beep',()=>({lcd:'196F',t:'(Housing: 196 degrees F.)',n:'HOUSING TEMP: 196 F'})),
-  xt('egnd','coolant','VOLTAGE DROP, COMPUTER GROUND',8,'tick',h=>h('ecmg')?{bad:1,lcd:'0.62V',t:'(Running, lights on: 0.62 volts.)',n:'COMPUTER GROUND DROP: 0.62 V'}:{lcd:'0.02V',t:'(Running, lights on: 0.02 volts.)',n:'COMPUTER GROUND DROP: 0.02 V'},{pre:flat12}),
   xt('clamp','canister','CLAMP THE PURGE LINE',8,'tick',()=>({t:'(Nothing changes.)',n:'PURGE CLAMPED: NO CHANGE'}),{pre:flat12}),
   xt('gas','exhaust','ADD PROPANE, WATCH O2',8,'hissy',h=>h('o2f')?{bad:1,t:'(The engine loads up. O2 stays at 190 mV.)',n:'PROPANE ADDED: O2 STAYS 190'}:{t:'(O2 goes to 910 mV right away.)',n:'PROPANE ADDED: O2 GOES TO 910'},{pre:flat12}),
   xt('charge','battery','CHARGE IT',30,'beep',()=>(S.charged=1,{lcd:'12.6V',t:'(Charged. 12.6 volts.)',n:'CHARGED: 12.6 V'})),
   xt('load','battery','LOAD TEST THE BATTERY',10,'crank',h=>h('bat')?{bad:1,lcd:'6.10V',t:'(Under load: 6.1 volts.)',n:'BATTERY LOAD TEST: 6.1 V'}:{lcd:'10.4V',t:'(Under load: 10.4 volts.)',n:'BATTERY LOAD TEST: 10.4 V'},{pre:()=>S.charged?null:{t:'(8.2 volts. The number means nothing until it is charged.)'}}),
-  xt('volts','alternator','VOLTS, RUNNING',8,'starter',h=>{const v=h('diode')?'13.1V':'14.2V';return{bad:h('diode'),lcd:v,t:'(Running: '+v.replace('V',' volts')+'.)',n:'CHARGING: '+v.replace('V',' V')}},{pre:flat12}),
-  xt('ripple','alternator','AC VOLTS, RUNNING',8,'starter',h=>{const v=h('diode')?'0.92V':'0.03V';return{bad:h('diode'),lcd:v,t:'(AC at the back of it: '+v.replace('V',' volts')+'.)',n:'AC AT ALTERNATOR: '+v.replace('V',' V')}},{pre:flat12}),
-  xt('unalt','alternator','UNPLUG IT, WATCH THE DRAW',10,'tick',h=>{const b=xDraw(h),a=(+b-(h('diode')?.41:0)).toFixed(2);return{bad:h('diode'),lcd:a+'A',t:'(Key off. '+b+' amps with it on. '+a+' with it off.)',n:'ALT OFF: '+b+' A TO '+a+' A'}}),
-  xt('drop','ground','VOLTAGE DROP, CRANKING',8,'crank',h=>h('gnd')?{bad:1,lcd:'1.90V',t:'(Across the ground cable: 1.9 volts.)',n:'GROUND DROP: 1.9 V'}:{lcd:'0.08V',t:'(Across the ground cable: 0.08 volts.)',n:'GROUND DROP: 0.08 V'},{pre:flat12}),
   xt('prop','iac','PROP THE THROTTLE OPEN',5,'starter',h=>h('iac')||h('egr')?{bad:1,t:'(Propped open, it runs. Let go, it dies.)',n:'THROTTLE PROPPED: RUNS'}:h('pwire')?{t:'(Propped open, it dies faster.)',n:'THROTTLE PROPPED: DIES'}:{t:'(It runs either way.)',n:'THROTTLE PROPPED: NO CHANGE'},{pre:flat12}),
   xt('egrt','egr','PUSH THE EGR VALVE SHUT',8,'tick',h=>h('egr')?{bad:1,t:'(It was open. It moves about a quarter inch.)',n:'EGR: WAS OPEN AT IDLE'}:{t:'(It was already shut.)',n:'EGR: ALREADY SHUT'}),
-  xt('pickt','dist','PICKUP COIL, WIGGLE WIRES',10,'tick',h=>h('pick')?{bad:1,lcd:'OL',t:'(920 ohms. You move the wires. No reading.)',n:'PICKUP: OPEN WHEN MOVED'}:{lcd:'920',t:'(920 ohms. You move the wires. 920 ohms.)',n:'PICKUP: 920 OHMS'},{hot:1}),
   xt('modt','dist','TEST THE MODULE',10,'beep',h=>{if(!h('mod'))return{lcd:'PASS',t:'(Module: PASS.)',n:'MODULE: PASS'};S.modn=(S.modn||0)+1;return S.modn<2?{lcd:'PASS',t:'(Module: PASS.)',n:'MODULE: PASS'}:{bad:1,lcd:'FAIL',t:'(Module: PASS. PASS. FAIL.)',n:'MODULE: PASS, PASS, FAIL'}},{hot:1}),
-  xt('coilt','coil','COIL RESISTANCE',8,'tick',()=>({lcd:'8.2K',t:'(Secondary: 8,200 ohms.)',n:'COIL: 8200 OHMS'}),{hot:1}),
   xt('prime','relay','KEY ON, FEEL THE RELAY',3,'tick',h=>h('relay')?{bad:1,t:'(Nothing. You crank it nine seconds. Then it starts.)',n:'PUMP RELAY: NO CLICK'}:{t:'(It clicks. Two seconds later it clicks again.)',n:'PUMP RELAY: CLICKS TWICE'},{pre:flat12}),
   xt('before','ufilter','PRESSURE BEFORE THE FILTER',12,'',h=>{const p=XPSI(h);return{bad:p<9||p>13,psi:p,t:'(Before the filter: '+p+' PSI.)',n:'BEFORE FILTER: '+p+' PSI'}},{pre:flat12}),
-  xt('pvolt','utank','VOLTS AT THE PUMP, RUNNING',12,'hum',h=>{const v=h('pwire')?'8.1V':'13.6V';return{bad:h('pwire'),lcd:v,t:'(At the pump: '+v.replace('V',' volts')+'.)',n:'PUMP VOLTAGE: '+v.replace('V',' V')}},{pre:flat12}),
-  xt('draw','fuse','MEASURE THE DRAW, KEY OFF',15,'tick',h=>{const a=xDraw(h);return{bad:+a>.05,lcd:a+'A',t:'(Key off: '+a+' amps.)',n:'KEY OFF DRAW: '+a+' A'}}),
-  xt('pull','fuse','PULL FUSES ONE AT A TIME',15,'tick',h=>h('sw')&&S.driven?{bad:1,lcd:xDraw(k=>k!=='sw'&&h(k))+'A',t:'(It drops at fuse 6. CARGO LAMP.)',n:'FUSE 6 DROPS THE DRAW'}:{lcd:xDraw(h)+'A',t:'(No change on any of them.)',n:'FUSES PULLED: NO CHANGE'}),
   xt('lampt','lamp','TURN IT OFF, LOOK BACK',2,'tick',h=>h('sw')&&S.driven?{bad:1,t:'(Off. The light in the back is still on.)',n:'CARGO LAMP OFF: STAYS LIT'}:{t:'(Off. It is dark back there.)',n:'CARGO LAMP OFF: DARK'}),
   xt('wig','key','RUN IT, WIGGLE THE KEY',5,'starter',h=>h('ign')?{bad:1,t:'(You touch the key. Everything goes out.)',n:'KEY WIGGLED: ALL POWER LOST'}:{t:'(Nothing happens.)',n:'KEY WIGGLED: NO CHANGE'},{pre:flat12})
 ];
@@ -665,17 +653,15 @@ const XPARTS={bat:xp('BATTERY','BATT','battery','BATTRY'),alt:xp('ALTERNATOR','A
 const fresh=()=>S.min-S.hotAt<=45?null:{t:'(Everything is 64 degrees. It has to be driven first.)'};
 const XBTESTS=[
   xt('pads','front','PULL WHEELS, MEASURE PADS',20,'ratchet',h=>h('pad')?{bad:1,lcd:'0.00IN',t:'(Left: 0.29 inches. Right: 0.00.)',n:'FRONT PADS: L 0.29, R 0.00'}:{lcd:used('pad')?'0.40IN':'0.31IN',t:used('pad')?'(Left: 0.40 inches. Right: 0.40.)':'(Left: 0.31 inches. Right: 0.30.)',n:'FRONT PADS: EVEN'},{open:'front'}),
-  xt('spin','front','SPIN AND ROCK BOTH HUBS',10,'creak',h=>h('hub')?{bad:1,t:'(Left: smooth. Right: it rumbles. It rocks.)',n:'FRONT HUBS: RIGHT IS LOOSE'}:h('hose')?{t:'(Tight. The right one is hard to turn.)',n:'FRONT HUBS: TIGHT, R DRAGS'}:{t:'(Smooth. No play.)',n:'FRONT HUBS: SMOOTH, TIGHT'},{open:'front'}),
-  xt('rot','front','HEAT GUN ON BOTH ROTORS',8,'beep',h=>h('hose')?{bad:1,lcd:'388F',t:'(Left: 142 degrees. Right: 388.)',n:'ROTORS: L 142 F, R 388 F'}:{lcd:'145F',t:'(Left: 142 degrees. Right: 145.)',n:'ROTORS: L 142 F, R 145 F'},{pre:fresh}),
   xt('bleed','front','OPEN THE RIGHT BLEEDER',10,'hissy',h=>h('hose')?{bad:1,t:'(It squirts. The wheel lets go.)',n:'BLEEDER OPENED: WHEEL FREED'}:{t:'(It dribbles. Nothing changes.)',n:'BLEEDER OPENED: NO CHANGE'},{open:'front'}),
   xt('shoes','rear','PULL DRUMS, MEASURE SHOES',25,'ratchet',h=>h('shoe')?{bad:1,lcd:'0.15IN',t:'(0.15 inches. The right ones are wet.)',n:'REAR SHOES: 0.15 IN, R WET'}:{lcd:'0.15IN',t:'(0.15 inches. Dry.)',n:'REAR SHOES: 0.15 IN, DRY'},{open:'rear',pre:()=>S.adj?null:(S.adj=1,{t:"(The drum won't come off. You back off the adjuster. Try again.)"})}),
   xt('boot','rear','LIFT THE CYLINDER BOOTS',8,'tick',h=>h('cyl')?{bad:1,t:'(Left: dry. Right: it runs down your wrist.)',n:'WHEEL CYLINDERS: R LEAKS'}:{t:'(Dry.)',n:'WHEEL CYLINDERS: DRY'},{open:'rear'}),
-  xt('drumt','ucable','HEAT GUN ON BOTH REAR DRUMS',8,'beep',h=>h('cable')?{bad:1,lcd:'412F',t:'(Left: 128 degrees. Right: 412.)',n:'REAR DRUMS: L 128 F, R 412 F'}:{lcd:'131F',t:'(Left: 128 degrees. Right: 131.)',n:'REAR DRUMS: L 128 F, R 131 F'},{pre:fresh})
 ];
 const XBPARTS={pad:xp('BRAKE PADS','PADS','front','PADS'),shoe:xp('BRAKE SHOES','SHOES','rear','SHOES'),hub:xp('WHEEL BEARING','BEARING','front','BEARNG'),cable:xp('PARKING CABLE','CABLE','ucable','CABLE'),
   hose:xp('FRONT BRAKE HOSE','HOSE','front','HOSE'),cyl:xp('WHEEL CYLINDER','CYLINDER','rear','CYLNDR'),drum:{...xp('BRAKE DRUM','DRUM','rear','DRUMS'),k:0}};
 const SPEC=[['FUEL AND SENSORS','Fuel pressure 9 to 13 PSI','Block learn 128, limits 108-160','Idle air 5 to 30 counts','Manifold, idle 30 to 40 KPA','Throttle, idle 0.45 to 0.60 V','O2 crosses 450 mV when warm','Computer ground under 0.10 V','Pump voltage within 1 V of battery'],
   ['ELECTRICAL','Load test over 9.6 V','Charging 13.8 to 14.7 V','AC at alternator under 0.40 V','Key off draw under 0.05 A','Ground drop, cranking under 0.50 V','Pickup coil 500 to 1500 ohms','Coil secondary 6000 to 30000 ohms','Module: test it hot, more than once'],
+  ['THE METER','Amps go in line, engine off. Never across.','A cable can measure fine with nothing going through it.','Measure while it is working.','Tap the number to write it down.','One minute for everything you touch.'],
   ['BRAKES','Pads, discard 0.030 IN','Shoes, discard 0.030 IN','Drum 9.50 IN, discard 9.59 IN','Side to side, hot within 100 F','Wet linings are not reused']];
 const symptom=a=>h=>{for(const[k,t]of a)if(h(k))return t;return''};
 const xn=(id,o)=>({...NIGHTS[id],man:SPEC,parts:XPARTS,tests:XTESTS,areas:['engine','under','cab'],...o});
@@ -724,6 +710,7 @@ async function runTest(t){
   return late();
 }
 async function install(id){
+  if(S.m)S.m.key='off';
   const p=P_(id);
   if(S.hand!==id){await say('MECHANIC',S.hand?"Wrong part. I'm holding the "+P_(S.hand).n.toLowerCase()+'.':'I need the part first.');return}
   A.test=null;sfx.ratchet();await spend(cost(30));S.hand=null;S.used.push(id);S.running=false;S.verified=false;
@@ -734,6 +721,7 @@ async function install(id){
   await say(null,'('+p.n[0]+p.n.slice(1).toLowerCase()+(expert()?' replaced.)':' replaced. Verify it.)'));await late();
 }
 async function verify(){
+  S.altOff=0;S.fuse=0;if(S.m){S.m.key='off';S.m.red=S.m.blk=null}
   if(!S.running)sfx.starter();S.open={};await spend(cost(N().vm));S.running=true;S.hotAt=S.warmAt=S.min;S.driven=1;const f=fault();if(expert())return verifyX();
   if(f){S.verified=false;const c=N().scan(f).code,b=N().vbad(f);note('ROAD TEST: '+b.toUpperCase().split('.')[0].slice(0,21));
     await say(null,'('+b+(c?' Code '+c+' came back.':'')+')');if(S.used.length)await say(null,'(Wrong part, or a bad one.)')}
@@ -796,9 +784,9 @@ const unfixed=()=>ORDER.filter(k=>G.rec[k]&&!G.rec[k].fixed&&k!==S.night);
 const stackRows=a=>a.map((q,i)=>row(i+1,356-30*(a.length-i),q[0],q[1],q[2]||{}));
 const LABEL={throttle:'Throttle body',fuel:'Fuel line',coolant:'Coolant sensor',canister:'Vapor canister',exhaust:'Exhaust',battery:'Battery',alternator:'Alternator',ground:'Ground cable',iac:'Idle air valve',egr:'EGR valve',dist:'Distributor',coil:'Ignition coil',ufilter:'Fuel filter',utank:'Fuel tank',ucable:'Parking brake',fuse:'Fuse panel',lamp:'Lamp switch',key:'Ignition',relay:'Fuel pump relay',front:'Front wheel',rear:'Rear wheel'};
 // Where things are if there is no 3D: x, y, w, h on the drawn version.
-const FLAT={throttle:[114,112,92,50],fuel:[208,66,30,56],coolant:[122,250,78,44],canister:[20,196,60,70],exhaust:[222,236,60,60],lid:[20,88,78,84],battery:[250,90,56,52],alternator:[216,306,60,44],ground:[222,150,50,40],iac:[150,168,48,24],egr:[150,82,46,26],dist:[86,206,50,38],coil:[92,166,44,30],relay:[250,56,50,28],dip:[186,270,30,30],ufilter:[30,90,90,60],utank:[30,170,110,70],ucable:[190,200,100,70],fuse:[220,190,80,60],lamp:[220,120,80,50],key:[150,250,60,60],dash:[90,110,110,60]};
+const FLAT={throttle:[114,112,92,50],fuel:[208,66,30,56],coolant:[122,250,78,44],canister:[20,196,60,70],exhaust:[222,236,60,60],lid:[20,88,78,84],battery:[250,90,56,52],alternator:[216,282,60,40],ground:[222,150,50,40],iac:[150,168,48,24],egr:[150,82,46,26],dist:[86,206,50,38],coil:[92,166,44,30],relay:[250,56,50,28],dip:[186,270,30,30],ufilter:[30,90,90,60],utank:[30,170,110,70],ucable:[190,200,100,70],fuse:[220,190,80,60],lamp:[220,120,80,50],key:[150,250,60,60],dash:[90,110,110,60]};
 const flat=k=>{const[x,y,w,h]=FLAT[k];return{x,y,w,h}};
-const overSpots=(over,list)=>list.filter(k=>testsAt(k).length||partsAt(k).length).map(k=>({...BAY.spot(k,flat(k),over),label:LABEL[k],act:()=>go(k,false)}));
+const overSpots=(over,list)=>list.filter(k=>testsAt(k).length||partsAt(k).length||expert()&&k==='fuse').map(k=>({...BAY.spot(k,flat(k),over),label:LABEL[k],act:()=>go(k,false)}));
 const partView=(w,over)=>({title:LABEL[w],
   spots:()=>[...stackRows([...testsAt(w).map(t=>[t.l+' '+cost(t.m)+'M',()=>runTest(t),{done:!!S.done[t.id]}]),...partsAt(w).filter(id=>!expert()||S.hand===id).map(id=>['REPLACE '+P_(id).n+' '+cost(30)+'M',()=>install(id),{done:S.hand!==id}])]),backTo(over),...paper()],
   enter(){A.test=null;amb({hum:.05})},
@@ -889,7 +877,7 @@ const VIEWS={
       amb({hum:S.still?0:S.night==='n5'?.03:.07,wind:S.still?0:.05}); // when something has changed, the lights stop humming
     },
     async arrive(){if(!G.told){G.told=1;await run(()=>say(null,'(Somebody left notes inside the manual. Tap MANUAL when you are stuck.)'))}},
-    spots(){const f=POST[S.post],a=N().areas,s=[];
+    spots(){const f=POST[S.post],a=N().areas,s=[];if(expert()&&S.night==='n2')s.push(btn(92,334,220,'WALK AROUND IT',()=>go('corners',false),'Walk around it',26));
       if(a.includes('engine'))s.push({x:112,y:212,w:102,h:62,label:S.hood?'Look at the engine':'Open the hood',act:async()=>{if(!S.hood){sfx.creak();S.hood=true;await wait(.7)}await go('engine')}});
       if(a.includes('front'))s.push({x:88,y:266,w:38,h:40,label:'Front wheel',act:()=>go('front')});
       if(a.includes('rear'))s.push({x:200,y:266,w:38,h:40,label:'Rear wheel',act:()=>go('rear')});
@@ -1058,9 +1046,124 @@ for(const w of['fuse','lamp','key'])VIEWS[w]=partView(w,'cab');
 for(const w of['front','rear'])VIEWS[w]=partView(w,'bay');
 const ENDS={stay:['COULD NOT DUPLICATE','You took the next one.'],die:['KEEPS DYING','You got as far as the gate.'],out:['DELIVERED','You took it out.']};
 const orderNo=()=>S.back?N().truck:S.swap?N().truck:N().order;
-const pages=()=>expert()?[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),['4. EVERYTHING ELSE','(These pages have been cut out.)',N().last]]:[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),[(N().man.length+1)+'. REPLACING PARTS','Change one thing. Test drive it. Look again.','If it comes back, repeat the test. If it fails the same way, the new part is bad.',N().last]];
+const pages=()=>expert()?[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),['5. EVERYTHING ELSE','(These pages have been cut out.)',N().last]]:[['INSIDE THE COVER',...cover()],...N().man.map((p,i)=>[(i+1)+'. '+p[0],...p.slice(1)]),[(N().man.length+1)+'. REPLACING PARTS','Change one thing. Test drive it. Look again.','If it comes back, repeat the test. If it fails the same way, the new part is bad.',N().last]];
 function lidArt(x,y,r,big){E(C.steelD,x,y,r,r*.96,{n:big?28:18});E(C.dark2,x,y,r*.92,r*.88,{w:big?2:1,n:big?28:18});E(C.steelD,x,y,r*.12,r*.12)}
 function throttleArt(x,y,r){E(C.steelL,x,y,r*1.15,r,{n:24});E(C.steelD,x,y,r*.9,r*.76,{n:24});E(C.black,x,y+r*.1,r*.66,r*.52);L(C.brass,[x-r*.6,y+r*.14,x+r*.6,y+r*.14],2);R(C.steel,x-r*.2,y-r*.62,r*.4,r*.62)}
+
+// ---------------------------------------------------------------- 6c expert: tools you use by hand
+// The meter works out real node voltages from what is wrong with the truck, then
+// shows red minus black. Nothing here knows the answer. Every move costs a minute.
+// points: name, short name, and where it is on the screen in each view
+const PT={bpos:['BATTERY +','BAT+',{engine:[60,167]}],bneg:['BATTERY -','BAT-',{engine:[50,216]}],block:['ENGINE BLOCK','BLOCK',{engine:[134,266]}],body:['BODY BOLT','BODY',{engine:[17,150],under:[160,96],cab:[168,162]}],
+  alt:['ALTERNATOR POST','ALT',{engine:[92,268]}],ecm:['COMPUTER GROUND','ECM GND',{engine:[172,238]}],coilp:['COIL +','COIL+',{engine:[88,186]}],tower:['COIL TOWER','TOWER',{engine:[120,192]}],
+  pk1:['PICKUP WIRE 1','PICK 1',{engine:[94,232]}],pk2:['PICKUP WIRE 2','PICK 2',{engine:[126,226]}],pump:['PUMP PLUG','PUMP',{under:null}],ign:['IGNITION FEED','IGN',{cab:null}]};
+const GND={bneg:1,block:1,body:1,ecm:1},HOTN={bpos:1,alt:1,coilp:1,ign:1,pump:1};
+const TOOLV={engine:1,under:1,cab:1},DIAL=['DC VOLTS','AC VOLTS','OHMS','AMPS'];
+const mtr=()=>S.m||(S.m={d:0,red:null,blk:null,next:'red',key:'off'});
+function nodes(h,k){ // volts at each point, measured from the battery's negative post
+  const dead=!S.charged,B=k==='crank'?(h('bat')?6.1:10.4):k==='run'?(S.altOff?12.3:h('diode')?13.1:14.2):dead?8.2:h('bat')?12.4:12.6;
+  const bl=k==='crank'?(h('gnd')?1.9:.08):k==='run'?(h('gnd')?.28:.03):0,on=k!=='off',fz=S.fuse===3,ig=on&&!fz?B-(h('ign')?2.4:.2):0;
+  return{bpos:B,bneg:0,block:bl,body:bl+(on?.02:0),ecm:bl+(on?(h('ecmg')?.62:.02):0),alt:k==='run'&&!S.altOff?B+.06:B,ign:ig,coilp:ig?ig-.1:0,pump:k==='run'?B-(h('pwire')?6.1:.6):k==='crank'&&!h('relay')?B-.8:0};
+}
+const series=(a,b)=>a==='bneg'&&(b==='block'||b==='body')||b==='bneg'&&(a==='block'||a==='body'); // the cable off and the meter in its place
+function reading(h=ailing){
+  const m=mtr(),a=m.red,b=m.blk,k=m.key;if(!a||!b||a===b)return'----';
+  const n=nodes(h,k),wig=now-(A.wig||-9)<1.6,pair=(x,y)=>a===x&&b===y||a===y&&b===x,fl=Math.floor(now*7)%3===0;
+  if(m.d===0){if(!(a in n&&b in n))return'0.00V';let v=n[a]-n[b];if(wig&&h('ign')&&(HOTN[a]&&/ign|coilp/.test(a)||/ign|coilp/.test(b)))v=0;return(v+(Math.abs(v)>.3&&fl?.01:0)).toFixed(2)+'V'}
+  if(m.d===1){const x=HOTN[a]&&GND[b]||HOTN[b]&&GND[a];return(x&&k==='run'&&!S.altOff?(h('diode')?.92:.03):0).toFixed(2)+'V'}
+  if(m.d===2){if(pair('pk1','pk2'))return wig&&h('pick')&&isHot()?'OL':'920';if(pair('coilp','tower'))return'8.2K';if(k!=='off')return fl?'OL':'-1.7';if(GND[a]&&GND[b])return'0.2';if(pair('bpos','alt'))return'0.1';return HOTN[a]&&GND[b]||HOTN[b]&&GND[a]?(a==='bpos'||b==='bpos'||a==='alt'||b==='alt'?'OL':'4.6'):'OL'} // a bad cable still measures fine with nothing going through it
+  if(series(a,b)&&k==='off')return (S.fuse===6?+xDraw(q=>q!=='sw'&&h(q)):+xDraw(h)-(S.altOff&&h('diode')?0:0)).toFixed(2)+'A';
+  return'0.00A';
+}
+const drawNow=()=>{const h=q=>ailing(q)&&!(q==='diode'&&S.altOff);return reading(m0=>mtr().d===3?h(m0):ailing(m0))};
+const lcdNow=()=>A.held&&now<A.heldT?A.held:drawNow();
+async function minute(n=1){S.min+=n;return late()}
+async function popCheck(){const m=mtr(),a=m.red,b=m.blk;if(m.d!==3||!a||!b||a===b)return;
+  if(series(a,b)?m.key!=='off':(HOTN[a]&&GND[b]||HOTN[b]&&GND[a])&&(a==='bpos'||b==='bpos'||a==='alt'||b==='alt'||m.key!=='off')){sfx.clunk();m.red=m.blk=null;S.pops=(S.pops||0)+1;await say(null,S.pops>1?'(Pop. The meter wants another fuse. 10 minutes.)':'(Pop. The meter wants a new fuse. 10 minutes.)');await minute(10)}}
+async function setKey(k){const m=mtr();if(k!=='off'&&k!=='on'){
+    if(!S.charged){sfx.tick();await say(null,'(Click.)');return minute()}
+    if(k==='crank'){sfx.crank();m.key='crank';A.crankT=now+6;await popCheck();return minute()}
+    if(live4('relay')){sfx.crank();await wait(1.2,true);await say(null,'(Nine seconds. Then it starts.)')}else sfx.starter();
+    A.dieT=live4('egr')||live4('iac')||live4('pwire')?now+9:0}
+  else sfx.tick();
+  m.key=k;S.running=k==='run'||S.running;await popCheck();amb({hum:.03,motor:k==='run'?.09:0});return minute()}
+const live4=ailing;
+function tickTools(){if(!expert()||!S.m)return;const m=S.m; // the key does not stay in crank, and some of these will not idle
+  if(m.key==='crank'&&now>A.crankT){A.held=reading();A.heldK='crank';A.heldT=now+8;m.key='on'}
+  if(m.key==='run'&&A.dieT&&now>A.dieT){A.held=reading();A.heldK='run';A.heldT=now+8;A.dieT=0;m.key='on';sfx.clunk();amb({hum:.03})}
+  if(m.key==='run'&&live4('ign')&&/ign|coilp/.test(m.red+m.blk)&&now-(A.wig||-9)>1.6&&now-(A.wig||-9)<2){m.key='on';sfx.clunk();amb({hum:.03})}}
+const ptBox=(id,v)=>{const p=PT[id][2][v];if(p)return{x:p[0]-14,y:p[1]-13,w:28,h:26};const q=BAY.spot(id==='pump'?'utank':'fuse',flat(id==='pump'?'utank':'fuse'),v);return{x:Math.round(q.x+q.w/2-14),y:Math.round(q.y+q.h/2-13),w:28,h:26}};
+const panelX=v=>v==='cab'?4:236;
+const btn=(x,y,w,text,act,label,h=22)=>({x,y,w,h,row:true,mid:true,label:label||text,text,act});
+const toolBar=()=>{const t=(id,n,x,w)=>btn(x,334,w,S.tool===id?'>'+n+'<':n,()=>{S.tool=S.tool===id?null:id;A.ear=null;A.gunv=null;sfx.tick()},n[0]+n.slice(1).toLowerCase(),26);
+  return S.night==='n2'?[btn(8,334,304,'WALK AROUND IT',()=>go('corners',false),'Walk around it',26)]:[t('meter','METER',8,96),t('ear','LISTEN',112,96),t('gun','HEAT GUN',216,96)]};
+function toolSpots(v){
+  if(S.tool==='meter'){const m=mtr(),x=panelX(v),w=80;
+    return[...Object.keys(PT).filter(k=>v in PT[k][2]).map(k=>({...ptBox(k,v),label:PT[k][0],act:async()=>{if(m[m.next==='red'?'blk':'red']===k)m[m.next==='red'?'blk':'red']=null;m[m.next]=k;m.next=m.next==='red'?'blk':'red';A.held=null;sfx.tick();await popCheck();await minute()}})),
+      btn(x,184,w,lcdNow(),()=>{const r=lcdNow();if(r==='----')return;note(PT[m.red][1]+' TO '+PT[m.blk][1]+', '+String(A.held&&now<A.heldT?A.heldK:m.key).toUpperCase()+': '+r+(m.d===1?' AC':''));sfx.paper()},'Write it down',28),
+      btn(x,216,w,DIAL[m.d],async()=>{m.d=(m.d+1)%4;A.held=null;sfx.tick();await popCheck()},'Meter dial: '+DIAL[m.d]),
+      btn(x,240,w,m.next==='red'?'RED NEXT':'BLK NEXT',()=>{m.next=m.next==='red'?'blk':'red';sfx.tick()},'Swap leads'),
+      btn(x,264,w,'KEY: '+(m.key==='crank'?'...':m.key.toUpperCase()),()=>setKey(m.key==='off'?'on':m.key==='run'?'off':'run'),'Turn the key'),
+      btn(x,288,w,'CRANK IT',()=>setKey('crank'),'Crank it'),btn(x,312,w,'WIGGLE',async()=>{A.wig=now;sfx.tick();await minute()},'Wiggle the wires',20)]}
+  const P=S.tool==='ear'?EAR:GUNP;return Object.keys(P).filter(k=>P[k].v===v).map(k=>{const p=P[k],q=p.at?{x:p.at[0]-17,y:p.at[1]-15,w:34,h:30}:(()=>{const z=BAY.spot(p.a,flat(p.a),v);return{x:Math.round(z.x+z.w/2-17),y:Math.round(z.y+z.h/2-15),w:34,h:30}})();
+    return{...q,label:p.n,act:async()=>{
+      if(S.tool==='gun'){A.gunv=p.f(ailing);A.gunp=p.n;sfx.beep();note(p.n.toUpperCase()+': '+A.gunv+' F');return minute()}
+      if(mtr().key!=='run'){if(!S.charged){sfx.tick();await say(null,'(It has to be running. It only clicks.)');return}await setKey('run')}
+      const o=p.f(ailing);A.ear={o,n:p.n,t:now};o.s();await say(null,o.t);return minute()}}});
+}
+const whine=(f,n=5)=>{for(let i=0;i<n;i++)tone(f+(i%2)*f*.12,.7,{to:f*1.08,type:'sawtooth',f:f*2,q:5,v:.09,at:i*.5,atk:.1})},purr=f=>tone(f,2.6,{type:'triangle',v:.12,atk:.2}),
+  ticks=(n,d,odd=0)=>{for(let i=0;i<n;i++)hiss(.02,{f:3000,q:5,v:.2,at:i*d+(odd&&i%3===2?d*.4:0)})},blow=()=>hiss(2.6,{f:4200,q:.8,v:.2,atk:.2});
+// w: the line on the little screen: speed, height, roughness
+const once=k=>S['o'+k]?0:(S['o'+k]=1);
+const EAR={alt:{n:'Alternator',v:'engine',at:[96,290],f:h=>h('diode')?{s:()=>whine(520),t:'(It whines. It drops when the lights go on.)',w:[14,.8,.1]}:{s:()=>purr(148),t:'(It hums.)',w:[7,.35,.05]}},
+  inj:{n:'Injector',v:'engine',at:[134,152],f:h=>({s:()=>ticks(16,.16),t:h('inj')?'(It ticks. Even. Something is wet under it.)':'(It ticks. Even.)',w:[9,.6,.02,1]})},
+  base:{n:'Throttle base',v:'engine',at:[134,108],f:h=>h('vac')?{s:blow,t:'(It hisses. Toward the back.)',w:[30,.6,.9]}:{s:()=>purr(70),t:'(Air going in where it should.)',w:[5,.25,.2]}},
+  cover:{n:'Valve cover',v:'engine',at:[200,150],f:()=>S.night==='n5'&&once('knock')?{s:()=>{for(const a of[0,.4,.8])tone(70,.12,{to:48,v:.5,at:a})},t:'(Knocking. It stops when you do.)',w:[2,1,.02,1]}:{s:()=>ticks(22,.12),t:'(Ticking. All of them do that.)',w:[12,.4,.1,1]}},
+  exh:{n:'Exhaust',v:'engine',at:[230,185],f:h=>({s:()=>ticks(12,.2,h('egr')||h('mod')?1:0),t:h('egr')?'(It chuffs. It loses one now and then.)':'(It chuffs. Even.)',w:[6,.7,h('egr')?.6:.05]})},
+  pump:{n:'Fuel tank',v:'under',a:'utank',f:h=>S.night==='n4'&&once('hum')?{s:()=>{purr(112);tone(113.5,2.6,{v:.08,atk:.6})},t:'(It hums. Somebody else is humming.)',w:[7,.4,.05]}:h('pwire')?{s:()=>purr(74),t:'(It runs. Slow.)',w:[3,.4,.1]}:{s:()=>purr(112),t:'(It hums. Steady.)',w:[7,.4,.03]}}};
+const GUNP={hous:{n:'Coolant housing',v:'engine',at:[152,248],f:()=>196},hose:{n:'Radiator hose',v:'engine',at:[214,292],f:()=>188},bat:{n:'Battery',v:'engine',at:[48,190],f:h=>h('bat')&&S.charged?104:71},alt:{n:'Alternator',v:'engine',at:[96,290],f:h=>h('diode')?231:148},
+  dist:{n:'Distributor',v:'engine',at:[108,228],f:h=>isHot()?h('mod')?219:151:88},exh:{n:'Exhaust',v:'engine',at:[230,185],f:()=>isHot()?544:192},pump:{n:'Pump plug',v:'under',a:'utank',f:h=>h('pwire')?173:74},filt:{n:'Fuel filter',v:'under',a:'ufilter',f:()=>70},
+  fuse:{n:'Fuse panel',v:'cab',a:'fuse',f:()=>68},key:{n:'Ignition switch',v:'cab',a:'key',f:h=>h('ign')?142:72}};
+const lcdBox=(x,y,w,t,top)=>{box(C.ink,x-3,y-3,w+6,top?48:34);R(C.yellowD,x,y,w,top?42:28,{w:1});box(LCD,x+4,y+4,w-8,20);T(t,x+w-8-t.length*8,y+8,LCDT);if(top)T(top,x+5,y+27,C.ink)};
+const lead=(c,x0,y0,x1,y1)=>{const p=[];for(let i=0;i<=10;i++){const t=i/10;p.push(x0+(x1-x0)*t,y0+(y1-y0)*t+Math.sin(t*Math.PI)*34)}L(C.ink,p,6,0);L(c,p,3,0);box(C.ink,x1-4,y1-4,8,8);box(c,x1-3,y1-3,6,6)};
+function toolOver(v){
+  if(busy&&A.fade>.5||!expert())return;
+  if(S.tool==='meter'){const m=mtr(),x=panelX(v);for(const[k,c]of[['blk',C.dark2],['red',C.red]])if(m[k]&&v in PT[m[k]][2]){const q=ptBox(m[k],v);lead(c,x+(k==='red'?52:28),184,q.x+14,q.y+13)}
+    box(C.ink,2,28,206,38);T('RED '+(m.red?PT[m.red][0]:'----'),8,32,C.red);T('BLK '+(m.blk?PT[m.blk][0]:'----'),8,48,C.steelL);R(C.yellowD,x-3,181,86,154,{w:2})}
+  if(S.tool==='gun'&&A.gunv)lcdBox(8,32,96,A.gunv+' F');
+  if(S.tool==='ear'&&A.ear&&now-A.ear.t<9){const o=A.ear.o.w;box(C.ink,6,28,120,36);for(let i=0;i<116;i++){const t=now*3+i/18,s=o[3]?(Math.sin(t*o[0]*.7)>.86?1:.06):Math.sin(t*o[0]*.6);box(LCDT,8+i,46-(s*o[1]+(h1(Math.floor(t*30))-.5)*o[2])*14,1,2)}}
+}
+for(const v of['engine','under','cab']){const o=VIEWS[v],s=o.spots,en=o.enter;
+  o.spots=()=>{if(!expert())return s();if(!S.tool||S.night==='n2')return[...s(),...toolBar()];return[...toolSpots(v),...toolBar(),...s().filter(q=>q.bar)]};
+  o.enter=()=>{en();if(S.fuse){S.fuse=0}A.held=null;if(expert()&&S.m&&S.m.key==='run')amb({hum:.03,motor:.09})};o.over=()=>toolOver(v)}
+
+// the spray can: watch the idle
+const SPR={back:['Back edge',[-1,3.0,-1.3]],left:['Left edge',[-2.0,3.0,-.2]],right:['Right edge',[.0,3.0,-.2]],front:['Front edge',[-1,3.0,1.0]]};
+{const o=VIEWS.throttle,s=o.spots;o.spots=()=>!expert()?s():[...s(),...Object.keys(SPR).map((k,i)=>({...BAY.spot('spr_'+k,{x:[146,96,196,146][i],y:[90,140,140,196][i],w:34,h:30},'throttle'),label:'Spray '+SPR[k][0].toLowerCase(),act:async()=>{
+    if(!S.charged)return void await say(null,'(It has to be running. It only clicks.)');if(mtr().key!=='run')await setKey('run');sfx.hissy();const hit=k==='back'&&ailing('vac');A.sprT=now;A.spr=hit?1:0;if(hit)tone(60,1.6,{to:92,type:'sawtooth',f:240,v:.3,at:.4});note('SPRAYED '+SPR[k][0].toUpperCase()+': '+(hit?'IDLE UP 190':'NO CHANGE'));await wait(1.8,true);await minute()}}))];
+  o.over=()=>{if(expert()&&A.sprT&&now-A.sprT<9){const t=now-A.sprT,b=ailing('vac')?870:750;lcdBox(206,30,104,Math.round(b+(A.spr&&t>.4&&t<3?190:0)+wob1(0,2)*8)+' RPM')}}}
+
+// the fuse panel: one at a time, with the meter still hooked up in the engine
+const FUSES=['HAZARD','WIPERS','ENGINE','GAUGES','HEATER','CARGO LAMP','FAN','LIGHTS'];
+{const o=VIEWS.fuse,s=o.spots;o.spots=()=>!expert()?s():[...s().filter(q=>q.bar),...FUSES.map((n,i)=>btn(8+(i%2)*154,238+Math.floor(i/2)*28,150,(i+1)+' '+(S.fuse===i+1?'- OUT -':n),async()=>{S.fuse=S.fuse===i+1?0:i+1;sfx.tick();if(S.fuse===3&&S.m&&S.m.key==='run')S.m.key='on';await minute()},'Fuse '+(i+1)+', '+n.toLowerCase(),25))];
+  o.over=()=>{if(!expert())return;const m=mtr();if(m.red&&m.blk)lcdBox(206,30,104,lcdNow(),DIAL[m.d]);else{box(C.ink,120,28,196,20);T('NO METER HOOKED UP',140,32,C.dim)}}}
+// the alternator plug
+{const o=VIEWS.alternator,s=o.spots;o.spots=()=>{const r=s();if(!expert())return r;const n=r.filter(q=>q.key).length;return[...r,row(n+1,356-30*(n+1),S.altOff?'PLUG IT BACK IN':'UNPLUG IT',async()=>{S.altOff=!S.altOff;sfx.tick();await minute()})]};
+  o.over=()=>{if(expert()&&S.m&&S.m.red&&S.m.blk)lcdBox(206,30,104,lcdNow(),DIAL[S.m.d])}}
+
+// night two: all four corners, from above
+const CRN={lf:['Left front',[62,96]],rf:['Right front',[258,96]],lr:['Left rear',[62,262]],rr:['Right rear',[258,262]]};
+const crnT=k=>{if(fresh())return 64;const h=ailing;return{lf:142,rf:h('hose')?388:h('hub')?214:145,lr:128,rr:h('cable')?412:131}[k]};
+const crnS=k=>{const h=ailing;if(k==='rf'&&h('hub'))return{t:'(It rumbles. It rocks in your hands.)',s:()=>{for(let i=0;i<9;i++)tone(48+i%3*9,.3,{type:'sawtooth',f:160,v:.3,at:i*.22})},turns:4};
+  if(k==='rf'&&h('hose'))return{t:'(Half a turn. It stops by itself.)',s:()=>hiss(.7,{f:700,q:2,v:.2}),turns:.5};if(k==='rr'&&h('cable'))return{t:'(It does not turn.)',s:()=>sfx.creak(),turns:0};if(k==='rr'&&h('shoe'))return{t:'(It turns. It sticks in one place.)',s:()=>hiss(.9,{f:500,q:2,v:.2}),turns:2};
+  return{t:'(It spins. It is quiet.)',s:()=>hiss(1.6,{f:260,q:1,v:.1}),turns:6}};
+VIEWS.corners={title:'All four wheels',enter(){A.crn=A.crn||{};amb({hum:.03})},
+  spots:()=>[...Object.keys(CRN).map(k=>({x:CRN[k][1][0]-30,y:CRN[k][1][1]-36,w:60,h:72,label:CRN[k][0]+(S.spinT?': spin it':': heat gun'),act:async()=>{
+      if(S.spinT){const o=crnS(k);A.crnR=k;A.crnT0=now;A.crnN=o.turns;o.s();note(k.toUpperCase()+' WHEEL: '+(o.turns>5?'SPINS, QUIET':o.turns===4?'ROUGH, LOOSE':o.turns===0?'WILL NOT TURN':o.turns<1?'DRAGS':'STICKS'));await wait(1.4,true);await say(null,o.t);return minute(3)}
+      const f=crnT(k);A.crn[k]=f;sfx.beep();note(k.toUpperCase()+' BRAKE: '+f+' F');return minute()}})),
+    btn(8,334,150,S.spinT?'HEAT GUN':'>HEAT GUN<',()=>{S.spinT=0;sfx.tick()},'Heat gun',26),btn(162,334,150,S.spinT?'>SPIN IT<':'SPIN IT',()=>{S.spinT=1;sfx.tick()},'Spin it by hand',26),backTo('bay'),...paper()],
+  draw(){clear(C.steelD);for(let i=0;i<10;i++)L(C.dark2,[0,i*40,W,i*40],1);R(C.white,96,34,128,292);R(C.dark,108,66,104,40);R(C.whiteD,104,116,112,196);for(let i=0;i<5;i++)L(C.whiteS,[106,136+i*38,214,136+i*38],1);T('FRONT',140,44,C.dark);T(N().truck,132,196,C.dark);
+    for(const k in CRN){const[x,y]=CRN[k][1];R(C.black,x-16,y-34,32,68);const turn=A.crnR===k&&A.crnN?Math.max(0,1-(now-A.crnT0)/(A.crnN*.5))*A.crnN*20*(now-A.crnT0):0;for(let i=0;i<5;i++)box(C.steelD,x-14,y-32+((i*14+turn)%64),28,2);const f=A.crn&&A.crn[k];if(f)T(f+' F',x-22,y+38,f>250?C.red:f>100?C.amber:C.text)}}};
 
 // ---------------------------------------------------------------- 6c the engine bay, for real
 // Everything under the hood is a 3D model built below and lit with WebGL2.
@@ -1622,7 +1725,7 @@ const BAY=(()=>{
     gl.bindVertexArray(buf.none);gl.drawArrays(gl.TRIANGLES,0,3);cg.style.visibility='visible';
   }
   // a point on the part, or a place on the screen where the air cleaner covers it
-  const ANCH={throttle:[[134,166],58,30],fuel:[[108,97],44,28],coolant:[[-.45,3.1,3.1],58,48],canister:[[-4.25,2.7,4.6],52,44],exhaust:[[2.9,2.1,-.7],44,62],lid:[[134,132],66,32],
+  const ANCH={spr_back:[[160,54],34,30],spr_left:[[92,126],34,30],spr_right:[[238,126],34,30],spr_front:[[166,186],34,30],throttle:[[134,166],58,30],fuel:[[108,97],44,28],coolant:[[-.45,3.1,3.1],58,48],canister:[[-4.25,2.7,4.6],52,44],exhaust:[[2.9,2.1,-.7],44,62],lid:[[134,132],66,32],
     battery:[[-4.4,3.3,.7],50,50],alternator:[[-2.3,2,4.9],48,38],ground:[[-3.0,3.6,2.7],38,28],iac:[[134,199],44,26],egr:[[160,97],40,28],dist:[[-2.35,2.6,1.75],54,46],coil:[[84,181],30,26],relay:[[-4.55,4.05,-2.1],44,40],dip:[[2.3,3.85,3.2],38,36],
     ufilter:[[-3.75,3.85,6.3],64,54],utank:[[-4.4,3.4,1.8],70,56],ucable:[[4.6,2.6,-3.4],70,60],fuse:[[4.7,2.45,-1.5],60,54],lamp:[[4.5,3.8,-1.4],52,42],key:[[2.25,2.3,-.3],50,52],dash:[[1,4.2,-1.4],104,52]};
   return{init,get ok(){return ok},has:n=>ok&&!!CAM[n],draw,hide(){if(cg.style.visibility!=='hidden')cg.style.visibility='hidden'},
@@ -1729,7 +1832,7 @@ function frame(ms){
   boil=calm.matches?0:Math.floor(now*5)%3;seed=0;ox=oy=0;sc=1;clip=[0,0,W,H];stack.length=0;
   const in3d=view&&BAY.has(here());
   if(in3d){px.fill(0);const q=spots()[sel];BAY.aim(torchAt&&now-torchAt.t<6?torchAt:q&&!q.row&&!q.bar?{x:q.x+q.w/2,y:q.y+q.h/2}:null);BAY.draw(here(),1-A.fade,drawDt)}
-  else{BAY.hide();if(view)view.draw();if(!/order|manual|sheet|close|scan|card|end/.test(here()))vignette();shade(C.black,A.fade);if(here()==='bay'&&!busy){const a=N().areas.map(k=>k==='cab'&&N().face&&!S.faced&&!S.back?'face':k);const w=a.find(k=>BAY.progress(k)<1&&(k!=='engine'||S.night));if(w)BAY.warm(w)}}if(A.spend)TC(A.spend+' MINUTES',160,190,C.text);
+  else{BAY.hide();if(view)view.draw();if(!/order|manual|sheet|close|scan|card|end/.test(here()))vignette();shade(C.black,A.fade);if(here()==='bay'&&!busy){const a=N().areas.map(k=>k==='cab'&&N().face&&!S.faced&&!S.back?'face':k);const w=a.find(k=>BAY.progress(k)<1&&(k!=='engine'||S.night));if(w)BAY.warm(w)}}if(view&&view.over&&!A.spend)view.over();tickTools();if(A.spend)TC(A.spend+' MINUTES',160,190,C.text);
   seed=90000;hud();dialog();
   cx2d.putImageData(img,0,0);
 }
