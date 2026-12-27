@@ -35,7 +35,7 @@ export default { async fetch(req, env) {
   const p = new URL(req.url).pathname;
   if (p === '/' && req.method === 'GET') return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
   if (p !== '/api' && p !== '/api/state') return out({ error: 'Not found.' }, 404);
-  const k = req.headers.get('x-key'), role = await same(k, env.OWNER_KEY) ? 'owner' : await same(k, env.GUEST_KEY) ? 'guest' : null;
+  const k = (req.headers.get('x-key') || '').trim().toLowerCase(), role = await same(k, env.OWNER_KEY) ? 'owner' : await same(k, env.GUEST_KEY) ? 'guest' : null;
   if (!role) return out({ error: 'That link is not right. Ask for it again.' }, 403);
   const own = role === 'owner';
   if (p === '/api' && req.method === 'GET') {
