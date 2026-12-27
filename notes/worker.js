@@ -9,14 +9,16 @@ textarea{width:100%;min-height:120px;padding:12px;font:inherit;color:inherit;bac
 button{font:inherit;font-weight:600;min-height:46px;padding:8px 18px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button.go{background:var(--go);border-color:var(--go);color:var(--bg)}button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
 form button{margin-top:8px}article{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:14px}
-.t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}.r{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px}.r b{color:var(--go)}.b{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#msg{color:var(--mark);min-height:1.5em;margin-top:6px}
+.t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}.r{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px}.r b,.c{color:var(--go)}.m p,.m ul,.m ol{margin:8px 0}.m ul,.m ol{padding-left:22px}.m li{margin:6px 0}.m h2{font-size:18px;margin:20px 0 6px}.b{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#msg{color:var(--mark);min-height:1.5em;margin-top:6px}
 </style></head><body><main><h1>Garage Notes</h1><p class="dim" id="intro"></p><form id="f" hidden><label for="x">New note</label><textarea id="x" maxlength="4000" placeholder="What did it do? What did you check? What was it really?"></textarea><button class="go">Post note</button></form><p id="msg" role="status"></p><div id="list"></div></main><script>
 const $=i=>document.getElementById(i);let key=location.hash.slice(1);try{if(key)localStorage.gn=key;else key=location.pathname.split('/')[1]||localStorage.gn||''}catch(e){key=key||location.pathname.split('/')[1]}
+// Claude's text only: ## headings, - lists, **bold**. Everything goes in as text, never as HTML.
+const fmt=(s,c)=>{const o=el('div',c);let ul;for(const l of s.split('\\n')){if(!l.trim()){ul=null;continue}const m=l.match(/^(## |- |\\d+\\. )?(.*)$/),h=m[1]==='## ',li=m[1]&&!h;let e;if(li){const t=m[1]==='- '?'ul':'ol';if(!ul||ul.localName!==t){ul=el(t);o.append(ul)}e=el('li');ul.append(e)}else{ul=null;e=el(h?'h2':'p');o.append(e)}m[2].split('**').forEach((x,i)=>x&&e.append(i%2?el('strong','',x):x))}return o};
 let last='';const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{'x-key':key,'content-type':'application/json'},body:b&&JSON.stringify(b)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Something went wrong. Try again.');return d};
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 function draw(d){const own=d.role==='owner';$('f').hidden=own;$('intro').textContent=own?'Notes you allow can be answered by Claude, and the answer shows up on the other page too.':'Claude can read these notes. It only answers the ones that get approved, and the answer shows up here.';
 const s=JSON.stringify(d);if(s===last)return;last=s;const L=$('list');L.replaceChildren();if(!d.notes.length)L.append(el('p','dim','No notes yet.'));
-for(const n of d.notes){const a=el('article');a.append(el('p','dim','#'+n.id+', '+when(n.at)),el('p','t',n.text));if(n.reply){const r=el('div','r');r.append(el('b','','Claude'),el('p','t',n.reply));a.append(r)}
+for(const n of d.notes){const a=el('article');if(n.post){a.append(el('b','c','Claude'),el('p','dim',when(n.at)+(n.state==='posthid'?', hidden':'')),fmt(n.text,'m'));if(own){const b=el('div','b'),q=el('button','',n.state==='post'?'Hide this message':'Show this message');q.onclick=async()=>{q.disabled=true;try{await api('/api/state',{id:n.id,state:n.state==='post'?'posthid':'post'});await load()}catch(e){$('msg').textContent=e.message;q.disabled=false}};b.append(q);a.append(b)}L.append(a);continue}a.append(el('p','dim','#'+n.id+', '+when(n.at)),el('p','t',n.text));if(n.reply){const r=el('div','r');r.append(el('b','','Claude'),fmt(n.reply,'m'));a.append(r)}
 else a.append(el('p','dim',own?{new:'Waiting for you',allowed:'Allowed. Tell Claude to check the notes.',held:'Not allowed'}[n.state]:'Not answered yet'));
 if(own){const b=el('div','b');for(const[st,t]of[['allowed','Allow'],['held',n.reply?'Hide the answer':"Don't allow"]])if(n.state!==st){const q=el('button',st==='allowed'?'go':'',t);q.onclick=async()=>{q.disabled=true;try{await api('/api/state',{id:n.id,state:st});await load()}catch(e){$('msg').textContent=e.message;q.disabled=false}};b.append(q)}a.append(b)}L.append(a)}}
 async function load(){if(!key){$('intro').textContent='Open this page with the full link you were sent.';return}try{draw(await api('/api'));if($('msg').dataset.k){$('msg').textContent='';delete $('msg').dataset.k}}catch(e){$('msg').textContent=e.message;$('msg').dataset.k=1}}
@@ -41,7 +43,7 @@ export default { async fetch(req, env) {
   const own = role === 'owner';
   if (p === '/api' && req.method === 'GET') {
     const { results } = await env.DB.prepare('SELECT * FROM notes ORDER BY id DESC LIMIT 300').all();
-    return out({ role, notes: results.map(n => own ? n : { id: n.id, at: n.at, text: n.text, reply: n.state === 'allowed' ? n.reply : null }) });
+    return out({ role, notes: results.filter(n => own || n.state !== 'posthid').map(n => own || n.state === 'post' ? { ...n, post: n.state.startsWith('post') } : { id: n.id, at: n.at, text: n.text, reply: n.state === 'allowed' ? n.reply : null }) });
   }
   if (req.method !== 'POST') return out({ error: 'Not found.' }, 404);
   let b; try { b = await req.json(); } catch { b = null; }
@@ -53,8 +55,8 @@ export default { async fetch(req, env) {
     await env.DB.prepare("INSERT INTO notes (at, text, state) VALUES (?, ?, 'new')").bind(Date.now(), t).run();
     return out({ ok: 1 });
   }
-  if (p === '/api/state' && own && Number.isInteger(b?.id) && ['allowed', 'held'].includes(b.state)) {
-    await env.DB.prepare('UPDATE notes SET state = ? WHERE id = ?').bind(b.state, b.id).run();
+  if (p === '/api/state' && own && Number.isInteger(b?.id) && ['allowed', 'held', 'post', 'posthid'].includes(b.state)) { // a message from Claude can only be shown or hidden, never turned into a note
+    await env.DB.prepare('UPDATE notes SET state = ? WHERE id = ? AND (state LIKE \'post%\') = ?').bind(b.state, b.id, b.state.startsWith('post') ? 1 : 0).run();
     return out({ ok: 1 });
   }
   return out({ error: 'Not allowed.' }, 403);
