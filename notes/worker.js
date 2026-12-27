@@ -11,7 +11,7 @@ button.go{background:var(--go);border-color:var(--go);color:var(--bg)}button:dis
 form button{margin-top:8px}article{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:14px}
 .t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}.r{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px}.r b{color:var(--go)}.b{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#msg{color:var(--mark);min-height:1.5em;margin-top:6px}
 </style></head><body><main><h1>Garage Notes</h1><p class="dim" id="intro"></p><form id="f" hidden><label for="x">New note</label><textarea id="x" maxlength="4000" placeholder="What did it do? What did you check? What was it really?"></textarea><button class="go">Post note</button></form><p id="msg" role="status"></p><div id="list"></div></main><script>
-const $=i=>document.getElementById(i);let key=location.hash.slice(1);try{if(key)localStorage.gn=key;else key=localStorage.gn||''}catch(e){}
+const $=i=>document.getElementById(i);let key=location.hash.slice(1);try{if(key)localStorage.gn=key;else key=location.pathname.split('/')[1]||localStorage.gn||''}catch(e){key=key||location.pathname.split('/')[1]}
 let last='';const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{'x-key':key,'content-type':'application/json'},body:b&&JSON.stringify(b)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Something went wrong. Try again.');return d};
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 function draw(d){const own=d.role==='owner';$('f').hidden=own;$('intro').textContent=own?'Notes you allow can be answered by Claude, and the answer shows up on the other page too.':'Claude can read these notes. It only answers the ones that get approved, and the answer shows up here.';
@@ -33,7 +33,8 @@ const same = async (a, b) => { // compare hashes, so timing says nothing about t
 };
 export default { async fetch(req, env) {
   const p = new URL(req.url).pathname;
-  if (p === '/' && req.method === 'GET') return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
+  if (/^\/[a-z0-9]*\/?$/i.test(p) && p !== '/api' && req.method === 'GET') // the key can be the path: /name
+     return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
   if (p !== '/api' && p !== '/api/state') return out({ error: 'Not found.' }, 404);
   const k = (req.headers.get('x-key') || '').trim().toLowerCase(), role = await same(k, env.OWNER_KEY) ? 'owner' : await same(k, env.GUEST_KEY) ? 'guest' : null;
   if (!role) return out({ error: 'That link is not right. Ask for it again.' }, 403);
