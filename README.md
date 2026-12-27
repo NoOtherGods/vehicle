@@ -29,3 +29,7 @@ Open `index.html` in a browser. One file, no build, no assets.
 Open `garage.html`. One truck, one full loop: clock in, work order, scan, test, replace, verify, clock out.
 
 The fault is picked at random each shift. To force one while testing, add `#inj`, `#reg`, `#purge` or `#ect` to the address and reload.
+
+## Garage Notes
+
+`notes/` is a separate small site for feedback: one link can post notes, the other approves which ones get answered. It runs as a Cloudflare Pages project with a D1 database (`schema.sql`). The two keys are secrets on that project and are not in this repository.
