@@ -1,0 +1,8 @@
+const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage();await p.goto('file://'+__dirname+'/lite.html');await p.waitForTimeout(300);
+console.log(await p.evaluate(()=>{const out=[];for(const mode of['easy','real'])for(const id of ORDER){resetShift(id);G.mode=mode;S.charged=1;S.warmAt=S.hotAt=S.min;const pool=mode==='real'?NIGHTS[id].faults:NIGHTS[id].easy,sig={};
+ for(const f of[null,...pool]){const T=NIGHTS[id].tests.filter(t=>mode==='real'||t.e);const s=T.map(t=>t.r(f).n).join('|');const bad=T.filter(t=>t.r(f).bad).map(t=>t.id);if(f&&!bad.length)out.push(mode,id,f,'NOT SHOWN');if(!f&&bad.length)out.push(mode+id+' healthy shows bad '+bad);(sig[s]=sig[s]||[]).push(f);if(!NIGHTS[id].scan(f).rows.every(r=>r[0].length+r[1].length<30))out.push('scan width '+id)}
+ for(const k in sig)if(sig[k].length>1)out.push(mode+' '+id+' same evidence: '+sig[k]);
+ for(const t of NIGHTS[id].tests){const l=(9+'  '+t.l+' '+t.m+'M').length;if(l>36)out.push('long '+t.l);for(const f of[null,...NIGHTS[id].faults]){const n=t.r(f).n;if(n.length>33)out.push('note '+n);if(wrap(t.r(f).t,36).length>4)out.push('text '+t.r(f).t)}}
+ for(const f of NIGHTS[id].faults){S.fault=f;for(const q of [...NIGHTS[id].q(f),...NIGHTS[id].sup()]){if(q[0].length>34)out.push('q '+q[0])}}
+ for(let k=0;k<pages().length;k++){let y=58;for(const x of pages()[k].slice(1))y+=wrap(x,32).length*(k?15:18)+(k?8:14);if(y>328)out.push('page '+id+' '+k+' '+y);if(pages()[k][0].length>33)out.push('head '+pages()[k][0])}}
+ return out.join('\n')||'all faults distinct, all text fits'}));await b.close()})()

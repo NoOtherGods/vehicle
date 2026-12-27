@@ -1,0 +1,15 @@
+const {chromium}=require('playwright');const [,,dev,gfx,c,mode]=process.argv;(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const ctx=await b.newContext(dev==='touch'?{viewport:{width:330,height:480},hasTouch:true,isMobile:true}:{viewport:{width:320,height:400}}),p=await ctx.newPage(),o=[];p.on('pageerror',e=>o.push('ERR '+e.stack.slice(0,300)));
+await p.addInitScript(g=>{const r=requestAnimationFrame.bind(window);window.requestAnimationFrame=f=>r(t=>f(t*3));if(g==='nogl'){const o=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(k,...a){return k==='webgl2'?null:o.call(this,k,...a)}}},gfx);
+await p.goto('file://'+__dirname+'/lite.html#expert,'+c);const g=e=>p.evaluate(e);
+const hit=async(x,y)=>{const r=await p.locator('#c').boundingBox(),X=r.x+x/320*r.width,Y=r.y+y/400*r.height;dev==='touch'?await p.touchscreen.tap(X,Y):await p.mouse.click(X,Y)};
+const idle=async()=>{const s=[];for(let i=0;i<900;i++){const q=await g('({b:DLO.busy,n:DLO.spots.length})');if(!q.b&&q.n)break;await hit(150,12);await p.waitForTimeout(40)}await p.waitForTimeout(90)};
+const act=async re=>{await idle();const s=await g('DLO.spots'),q=s.find(q=>re.test(q.label));if(!q)throw Error('no '+re+' in '+s.map(q=>q.label));await hit(q.x+q.w/2,q.y+q.h/2);await p.waitForTimeout(150);await idle()};
+try{await p.waitForTimeout(300);await act(/EXPERT/);for(let i=0;i<600&&await g('DLO.view')!=='punch';i++){await hit(150,12);await p.waitForTimeout(30)}await act(/Swipe/);for(let i=0;i<600&&!/order|bay/.test(await g('DLO.view'));i++){await hit(150,12);await p.waitForTimeout(30)}await idle();if(await g('DLO.view')==='order')await act(/^Back/);await p.waitForTimeout(300);
+await act(/Look at the engine|Open the hood/);await act(/^Meter$/);
+if(/^n[2-5]/.test(c)){o.push('note offered: '+(await g('DLO.spots.map(s=>s.label).join()')).includes('note'));throw 0}
+const t0=await g('S.min');await act(/Read the note/);
+for(let i=0;i<25&&await g('A.les')!=null;i++){const L=await g('({n:A.les,d:LES[A.les].d,s:DLO.spots.map(s=>s.label)})');if(L.s.length!==2)o.push('BAD spots '+L.s);await act(new RegExp('^'+L.s[0].replace(/[+]/g,'\\+')+'$'));o.push(L.n+' '+L.d+' -> '+await g('lcdNow()'));if(L.n===3&&mode==='quit'){await act(/Put the note/);o.push('quit: les '+await g('A.les')+' leads '+await g('S.m.red'));break}
+ if(L.n===4&&mode==='reload'){await p.waitForTimeout(1500);await p.reload();await p.waitForTimeout(400);await act(/EXPERT/);await act(/CONTINUE/);await act(/engine|hood/);o.push('after reload: '+await g('DLO.spots.map(s=>s.label).join()'));break}}
+o.push('clock moved '+(await g('S.min')-t0)+' min, notes '+await g('JSON.stringify(S.log)')+' done '+await g('S.lesDone'));if(!mode){await act(/ENGINE BLOCK/);o.push('after it a move costs '+(await g('S.min')-t0))}
+}catch(e){if(e)o.push('FAIL '+e.message.slice(0,300))}console.log('=== '+process.argv.slice(2).join(' ')+'\n  '+o.join('\n  '));await b.close()})()

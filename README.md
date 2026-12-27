@@ -33,3 +33,7 @@ The fault is picked at random each shift. To force one while testing, add `#inj`
 ## Garage Notes
 
 `notes/` is a separate small site for feedback: one link can post notes, the other approves which ones get answered. It runs as a Cloudflare Pages project with a D1 database (`schema.sql`). The two keys are secrets on that project and are not in this repository.
+
+## Working files
+
+`nights.html` is built from the files in `source/`. See `source/README.md`.
