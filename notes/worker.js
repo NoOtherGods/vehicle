@@ -56,7 +56,20 @@ const same = async (a, b) => { // compare hashes, so timing says nothing about t
   const h = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   const [x, y] = [await h(a), await h(b)]; let d = 0; for (let i = 0; i < 32; i++) d |= x[i] ^ y[i]; return d === 0;
 };
-export default { async fetch(req, env) {
+// Wakes Claude when a note comes in. It never sends the note, only that there is one. Off until the secret PING_TOKEN is set.
+// At most one every 2 minutes and 40 a day. Claude checks again before it stops, so a note that lands in between still gets read.
+const PING_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01WS99wqsWWsna2kHVUitTjk/fire'; // useless without the token
+async function ping(env) {
+  if (!env.PING_TOKEN) return;
+  const now = Date.now();
+  try {
+    const got = await env.DB.prepare('INSERT INTO pings (at) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM pings WHERE at > ?2) AND (SELECT COUNT(*) FROM pings WHERE at > ?3) < 40').bind(now, now - 12e4, now - 864e5).run();
+    if (!got.meta.changes) return;
+    const r = await fetch(env.PING_URL || PING_URL, { method: 'POST', headers: { authorization: 'Bearer ' + env.PING_TOKEN, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'experimental-cc-routine-2026-04-01', 'content-type': 'application/json' }, body: '{}' });
+    if (!r.ok) console.log('ping', r.status);
+  } catch (e) { console.log('ping', e.message); }
+}
+export default { async fetch(req, env, ctx) {
   const p = new URL(req.url).pathname, m = p.match(/^\/([a-z0-9]+)\/([a-z0-9]+|sw\.js)$/i);
   if (m && m[1] !== 'api' && req.method === 'GET') {
     const k = m[1].toLowerCase();
@@ -99,6 +112,7 @@ export default { async fetch(req, env) {
     const c = await env.DB.prepare('SELECT COUNT(*) AS c FROM notes WHERE at > ?').bind(Date.now() - 36e5).first();
     if (c.c >= 40) return out({ error: 'That is a lot of notes for one hour. Try again later.' }, 429);
     await env.DB.prepare("INSERT INTO notes (at, text, state) VALUES (?, ?, 'new')").bind(Date.now(), t).run();
+    ctx?.waitUntil(ping(env));
     return out({ ok: 1 });
   }
   if (p === '/api/state' && own && Number.isInteger(b?.id) && ['allowed', 'held', 'post', 'posthid'].includes(b.state)) { // a message from Claude can only be shown or hidden, never turned into a note
