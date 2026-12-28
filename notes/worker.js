@@ -19,9 +19,10 @@ const $=i=>document.getElementById(i);let key=location.hash.slice(1);try{if(key)
 const fmt=(s,c)=>{const o=el('div',c);let ul;for(const l of s.split('\\n')){if(!l.trim()){ul=null;continue}const m=l.match(/^(## |- |\\d+\\. )?(.*)$/),h=m[1]==='## ',li=m[1]&&!h;let e;if(li){const t=m[1]==='- '?'ul':'ol';if(!ul||ul.localName!==t){ul=el(t);o.append(ul)}e=el('li');ul.append(e)}else{ul=null;e=el(h?'h2':'p');o.append(e)}m[2].split('**').forEach((x,i)=>x&&e.append(i%2?el('strong','',x):x))}return o};
 let last='';const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{'x-key':key,'content-type':'application/json'},body:b&&JSON.stringify(b)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Something went wrong. Try again.');return d};
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-// Pages named taco... go on their own tab. No such pages, no tabs.
+// The start of a page's name picks its tab. Tabs with no pages do not show.
+const TABS=[['03 Tacoma',/^taco/],['Ram 3.6',/^penta/],['LLV',/^/]];
 let tab='LLV';try{tab=localStorage.gntab||tab}catch(e){}
-function tools(ps){const g={LLV:ps.filter(p=>!/^taco/.test(p.name)),'03 Tacoma':ps.filter(p=>/^taco/.test(p.name))},two=g.LLV.length&&g['03 Tacoma'].length;if(two&&!g[tab])tab='LLV';$('tabs').hidden=!two;
+function tools(ps){const g={LLV:[]};for(const p of ps){const n=TABS.find(t=>t[1].test(p.name))[0];(g[n]=g[n]||[]).push(p)}const two=Object.keys(g).length>1;if(!g[tab])tab='LLV';$('tabs').hidden=!two;
 $('tabs').replaceChildren(...Object.keys(g).map(n=>{const b=el('button','',n);b.type='button';b.setAttribute('aria-pressed',n===tab);b.onclick=()=>{tab=n;try{localStorage.gntab=n}catch(e){}tools(ps);$('tabs').querySelector('[aria-pressed=true]').focus()};return b}));
 $('tools').replaceChildren(...(two?g[tab]:ps).map(p=>{const a=el('a','tool',p.title);a.href='/'+key+'/'+p.name;return a}))}
 function draw(d){const own=d.role==='owner';$('f').hidden=own;$('intro').textContent=own?'Notes you allow can be answered by Claude, and the answer shows up on the other page too.':'Claude checks these notes a few times a day and answers here if they are about the game or fixing things. Anything else waits for approval first.';
