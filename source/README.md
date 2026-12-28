@@ -6,6 +6,8 @@ Edit these, not `nights.html`, which is built from them.
 - `bay.js`: the 3D scenes
 - `build.py`: joins them with the engine in `../garage.html`. Run `python3 source/build.py`
 
+- `cases.py`: one page per night for testing a single truck. Pick the difficulty and the cause, start in the garage. Run `python3 source/cases.py OUTDIR`
+
 ## Tests
 
 Run the build first. They need Node and Playwright. From `source/tests`:
