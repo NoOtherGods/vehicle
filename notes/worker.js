@@ -1,6 +1,6 @@
 // A page for leaving notes. Two keys: GUEST_KEY can post and read, OWNER_KEY can also approve.
 // /key/name serves a page out of the pages table, to anyone holding a key. sw.js keeps those pages for when there is no signal.
-// Replies are written straight into the database, never through this page. Needs a D1 binding, DB.
+// Replies are written straight into the database, never through this page. Needs a D1 binding, DB, and a Workers AI binding, AI, for dictation.
 const PAGE = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Garage Notes</title><style>
 :root{--bg:#e9e6dc;--card:#fbfaf5;--ink:#22252b;--dim:#5d615f;--line:#c4c0b2;--go:#1f5a3c;--mark:#9a3324}
 @media(prefers-color-scheme:dark){:root{--bg:#191b1e;--card:#24272b;--ink:#ecebe4;--dim:#a5a8a4;--line:#41454a;--go:#7fc79f;--mark:#e58a78}}
@@ -11,7 +11,8 @@ button{font:inherit;font-weight:600;min-height:46px;padding:8px 18px;border-radi
 button.go{background:var(--go);border-color:var(--go);color:var(--bg)}button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
 form button{margin-top:8px}a.tool{flex:1 1 220px;padding:14px 16px;border-radius:6px;background:#f0c23b;color:#1d1a10;font-weight:700;text-decoration:none}article{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:14px}
 .t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}.r{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px}.r b,.c{color:var(--go)}.m p,.m ul,.m ol{margin:8px 0}.m ul,.m ol{padding-left:22px}.m li{margin:6px 0}.m h2{font-size:18px;margin:20px 0 6px}.b{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#msg{color:var(--mark);min-height:1.5em;margin-top:6px}
-</style></head><body><main><h1>Garage Notes</h1><p class="dim" id="intro"></p><form id="f" hidden><label for="x">New note</label><textarea id="x" maxlength="4000" placeholder="What did it do? What did you check? What was it really?"></textarea><button class="go">Post note</button></form><p id="msg" role="status"></p><div id="tools" class="b" style="margin:0 0 20px"></div><div id="list"></div></main><script>
+button.rec{background:#b3261e;border-color:#b3261e;color:#fff}[hidden]{display:none!important}
+</style></head><body><main><h1>Garage Notes</h1><p class="dim" id="intro"></p><form id="f" hidden><label for="x">New note</label><textarea id="x" maxlength="4000" placeholder="What did it do? What did you check? What was it really?"></textarea><button class="go">Post note</button> <button type="button" id="mic" hidden>Dictate</button></form><p id="msg" role="status"></p><div id="tools" class="b" style="margin:0 0 20px"></div><div id="list"></div></main><script>
 const $=i=>document.getElementById(i);let key=location.hash.slice(1);try{if(key)localStorage.gn=key;else key=location.pathname.split('/')[1]||localStorage.gn||''}catch(e){key=key||location.pathname.split('/')[1]}
 // Claude's text only: ## headings, - lists, **bold**. Everything goes in as text, never as HTML.
 const fmt=(s,c)=>{const o=el('div',c);let ul;for(const l of s.split('\\n')){if(!l.trim()){ul=null;continue}const m=l.match(/^(## |- |\\d+\\. )?(.*)$/),h=m[1]==='## ',li=m[1]&&!h;let e;if(li){const t=m[1]==='- '?'ul':'ol';if(!ul||ul.localName!==t){ul=el(t);o.append(ul)}e=el('li');ul.append(e)}else{ul=null;e=el(h?'h2':'p');o.append(e)}m[2].split('**').forEach((x,i)=>x&&e.append(i%2?el('strong','',x):x))}return o};
@@ -23,7 +24,17 @@ for(const n of d.notes){const a=el('article');if(n.post){a.append(el('b','c','Cl
 else a.append(el('p','dim',own?{new:'Waiting for you',allowed:'Allowed. Tell Claude to check the notes.',held:'Not allowed'}[n.state]:'Not answered yet'));
 if(own){const b=el('div','b');for(const[st,t]of[['allowed','Allow'],['held',n.reply?'Hide the answer':"Don't allow"]])if(n.state!==st){const q=el('button',st==='allowed'?'go':'',t);q.onclick=async()=>{q.disabled=true;try{await api('/api/state',{id:n.id,state:st});await load()}catch(e){$('msg').textContent=e.message;q.disabled=false}};b.append(q)}a.append(b)}L.append(a)}}
 async function load(){if(!key){$('intro').textContent='Open this page with the full link you were sent.';return}try{draw(await api('/api'));if($('msg').dataset.k){$('msg').textContent='';delete $('msg').dataset.k}}catch(e){$('msg').textContent=e.message;$('msg').dataset.k=1}}
-$('f').onsubmit=async e=>{e.preventDefault();const t=$('x').value.trim();if(!t)return;const b=$('f').querySelector('button');b.disabled=true;$('msg').textContent='';try{await api('/api',{text:t});$('x').value='';await load();$('msg').textContent='Posted.'}catch(e){$('msg').textContent=e.message}b.disabled=false};
+$('f').onsubmit=async e=>{e.preventDefault();const t=$('x').value.trim();if(!t)return;const b=$('f').querySelector('button.go');b.disabled=true;$('msg').textContent='';try{await api('/api',{text:t});$('x').value='';await load();$('msg').textContent='Posted.'}catch(e){$('msg').textContent=e.message}b.disabled=false};
+// Dictation: record, send to /api/say, add the words to the box. The recording stays in memory until it has been written down.
+function mic(b,box,msg,key){if(!window.MediaRecorder||!navigator.mediaDevices)return;b.hidden=false;let r,t0,iv,clip;const say=s=>msg.textContent=s,idle=()=>{b.disabled=false;b.classList.remove('rec');b.textContent=clip?'Try sending it again':'Dictate'};
+const send=async()=>{b.disabled=true;b.textContent='Writing it down...';say('');try{const a=await new Promise((y,n)=>{const f=new FileReader();f.onload=()=>y(f.result.split(',').pop());f.onerror=n;f.readAsDataURL(clip)});
+const q=await fetch('/api/say',{method:'POST',headers:{'x-key':key},body:a}),d=await q.json().catch(()=>({}));if(!q.ok){if(d.drop)clip=null;throw Error(d.error||'That did not work. Your recording is still here.')}clip=null;const o=box.value.trimEnd();box.value=o?o+' '+d.text:d.text;box.dispatchEvent(new Event('input',{bubbles:true}));say('Read it over before you post it.')}
+catch(e){say(e instanceof TypeError?'No signal. Your recording is kept while this page is open.':e.message)}idle()};
+b.onclick=async()=>{if(r)return r.stop();if(clip)return send();b.disabled=true;say('');let s;try{s=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){say('The microphone is blocked. Allow it for this site in your phone settings.');return idle()}
+const c=[],k=['audio/webm;codecs=opus','audio/mp4'].find(x=>MediaRecorder.isTypeSupported(x));try{r=new MediaRecorder(s,{mimeType:k,audioBitsPerSecond:32000})}catch(e){r=new MediaRecorder(s)}
+r.ondataavailable=e=>e.data.size&&c.push(e.data);r.onstop=()=>{clearInterval(iv);s.getTracks().forEach(t=>t.stop());const y=r.mimeType;r=null;clip=new Blob(c,{type:y});if(Date.now()-t0<700||!clip.size){clip=null;say('Too short. Tap, talk, then tap again.');return idle()}send()};
+r.start(1000);t0=Date.now();b.disabled=false;b.classList.add('rec');const tick=()=>{const n=Math.floor((Date.now()-t0)/1000);b.textContent='Stop, '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0');if(n>=180&&r)r.stop()};tick();iv=setInterval(tick,500)};idle()}
+mic($('mic'),$('x'),$('msg'),key);
 load();setInterval(()=>document.hidden||load(),20000);document.addEventListener('visibilitychange',()=>document.hidden||load());
 </script></body></html>`;
 const H = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex',
@@ -49,7 +60,7 @@ export default { async fetch(req, env) {
   }
   if (/^\/[a-z0-9]*\/?$/i.test(p) && p !== '/api' && req.method === 'GET') // the key can be the path: /name
      return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
-  if (p !== '/api' && p !== '/api/state') return out({ error: 'Not found.' }, 404);
+  if (p !== '/api' && p !== '/api/state' && p !== '/api/say') return out({ error: 'Not found.' }, 404);
   const k = (req.headers.get('x-key') || '').trim().toLowerCase(), role = await same(k, env.OWNER_KEY) ? 'owner' : await same(k, env.GUEST_KEY) ? 'guest' : null;
   if (!role) return out({ error: 'That link is not right. Ask for it again.' }, 403);
   const own = role === 'owner';
@@ -59,6 +70,21 @@ export default { async fetch(req, env) {
     return out({ role, pages: pg.results, notes: results.filter(n => own || n.state !== 'posthid').map(n => own || n.state === 'post' ? { ...n, post: n.state.startsWith('post') } : { id: n.id, at: n.at, text: n.text, reply: n.state === 'allowed' ? n.reply : null }) });
   }
   if (req.method !== 'POST') return out({ error: 'Not found.' }, 404);
+  if (p === '/api/say') { // speech to text. The body is base64 audio. The sound is never stored, only how many seconds it was, to stay inside the free daily allowance.
+    if (+req.headers.get('content-length') > 8e6) return out({ error: 'That recording is too long. Keep it under 3 minutes.', drop: 1 }, 413);
+    const audio = await req.text();
+    if (audio.length > 8e6 || audio.length < 200 || !/^[A-Za-z0-9+/=]+$/.test(audio.slice(0, 200))) return out({ error: 'That recording did not come through. Try it again.', drop: 1 }, 400);
+    const now = Date.now(), u = await env.DB.prepare('SELECT COALESCE(SUM(secs), 0) AS s FROM dictation WHERE at > ?').bind(now - 864e5).first();
+    if (u.s >= 6000) return out({ error: 'Dictation is used up for today. Type this one.', drop: 1 }, 429);
+    const row = await env.DB.prepare('INSERT INTO dictation (at, secs) VALUES (?, 180) RETURNING id').bind(now).first(); // counted as full length until we know
+    let r; try {
+      r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio, language: 'en', vad_filter: true,
+        initial_prompt: 'A mechanic\'s notes on a Grumman LLV mail truck with the 2.5 Iron Duke: MAP sensor, TPS, idle air valve, EGR, PCV, ECM, distributor, ignition module, pick-up coil, injector, fuel pump, scan tool, vacuum, volts, PSI, RPM, Jasper, Wheeler Bros.' });
+    } catch (e) { console.log('dictation', e.message); return out({ error: 'Dictation is not answering. Your recording is still here, so try again.' }, 502); }
+    await env.DB.prepare('UPDATE dictation SET secs = ? WHERE id = ?').bind(Math.ceil(r.transcription_info?.duration || 180), row.id).run();
+    const text = (r.text || '').trim();
+    return text ? out({ text }) : out({ error: 'I did not hear any words. Try again, closer to the phone.', drop: 1 }, 422);
+  }
   let b; try { b = await req.json(); } catch { b = null; }
   if (p === '/api' && !own) {
     const t = typeof b?.text === 'string' ? b.text.trim() : '';
