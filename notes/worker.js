@@ -1,6 +1,6 @@
 // A page for leaving notes. Two keys: GUEST_KEY can post and read, OWNER_KEY can also approve.
 // /key/name serves a page out of the pages table, to anyone holding a key. sw.js keeps those pages for when there is no signal.
-// Replies are written straight into the database, never through this page. Needs a D1 binding, DB, and a Workers AI binding, AI, for dictation.
+// Replies are written straight into the database, never through this page. Needs a D1 binding, DB, a second one, ASKS, for questions from the public website, and a Workers AI binding, AI, for dictation.
 const PAGE = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Garage Notes</title><style>
 :root{--bg:#e9e6dc;--card:#fbfaf5;--ink:#22252b;--dim:#5d615f;--line:#c4c0b2;--go:#1f5a3c;--mark:#9a3324}
 @media(prefers-color-scheme:dark){:root{--bg:#191b1e;--card:#24272b;--ink:#ecebe4;--dim:#a5a8a4;--line:#41454a;--go:#7fc79f;--mark:#e58a78}}
@@ -10,10 +10,10 @@ textarea{width:100%;min-height:120px;padding:12px;font:inherit;color:inherit;bac
 button{font:inherit;font-weight:600;min-height:46px;padding:8px 18px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button.go{background:var(--go);border-color:var(--go);color:var(--bg)}button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
 form button{margin-top:8px}a.tool{flex:1 1 220px;padding:14px 16px;border-radius:6px;background:#f0c23b;color:#1d1a10;font-weight:700;text-decoration:none}article{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:14px}
-.t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}.r{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px}.r b,.c{color:var(--go)}.m p,.m ul,.m ol{margin:8px 0}.m ul,.m ol{padding-left:22px}.m li{margin:6px 0}.m h2{font-size:18px;margin:20px 0 6px}.b{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#msg{color:var(--mark);min-height:1.5em;margin-top:6px}
+.t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}.r{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px}.r b,.c{color:var(--go)}.m p,.m ul,.m ol{margin:8px 0}.m ul,.m ol{padding-left:22px}.m li{margin:6px 0}.m h2{font-size:18px;margin:20px 0 6px}.b{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#asks h2{font-size:20px;margin:0 0 10px}#asks{margin-bottom:8px}#msg{color:var(--mark);min-height:1.5em;margin-top:6px}
 #tabs button{flex:1}#tabs button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
 button.rec{background:#b3261e;border-color:#b3261e;color:#fff}[hidden]{display:none!important}
-</style></head><body><main><h1>Garage Notes</h1><p class="dim" id="intro"></p><form id="f" hidden><label for="x">New note</label><textarea id="x" maxlength="4000" placeholder="What did it do? What did you check? What was it really?"></textarea><button class="go">Post note</button> <button type="button" id="mic" hidden>Dictate</button></form><p id="msg" role="status"></p><div id="tabs" class="b" role="group" aria-label="Which truck" style="margin:0 0 12px" hidden></div><div id="tools" class="b" style="margin:0 0 20px"></div><div id="list"></div></main><script>
+</style></head><body><main><h1>Garage Notes</h1><p class="dim" id="intro"></p><form id="f" hidden><label for="x">New note</label><textarea id="x" maxlength="4000" placeholder="What did it do? What did you check? What was it really?"></textarea><button class="go">Post note</button> <button type="button" id="mic" hidden>Dictate</button></form><p id="msg" role="status"></p><div id="tabs" class="b" role="group" aria-label="Which truck" style="margin:0 0 12px" hidden></div><div id="tools" class="b" style="margin:0 0 20px"></div><div id="asks"></div><div id="list"></div></main><script>
 const $=i=>document.getElementById(i);let key=location.hash.slice(1);try{if(key)localStorage.gn=key;else key=location.pathname.split('/')[1]||localStorage.gn||''}catch(e){key=key||location.pathname.split('/')[1]}
 // Claude's text only: ## headings, - lists, **bold**. Everything goes in as text, never as HTML.
 const fmt=(s,c)=>{const o=el('div',c);let ul;for(const l of s.split('\\n')){if(!l.trim()){ul=null;continue}const m=l.match(/^(## |- |\\d+\\. )?(.*)$/),h=m[1]==='## ',li=m[1]&&!h;let e;if(li){const t=m[1]==='- '?'ul':'ol';if(!ul||ul.localName!==t){ul=el(t);o.append(ul)}e=el('li');ul.append(e)}else{ul=null;e=el(h?'h2':'p');o.append(e)}m[2].split('**').forEach((x,i)=>x&&e.append(i%2?el('strong','',x):x))}return o};
@@ -25,8 +25,13 @@ let tab='LLV';try{tab=localStorage.gntab||tab}catch(e){}
 function tools(ps){const g={LLV:[]};for(const p of ps){const n=TABS.find(t=>t[1].test(p.name))[0];(g[n]=g[n]||[]).push(p)}const two=Object.keys(g).length>1;if(!g[tab])tab='LLV';$('tabs').hidden=!two;
 $('tabs').replaceChildren(...Object.keys(g).map(n=>{const b=el('button','',n);b.type='button';b.setAttribute('aria-pressed',n===tab);b.onclick=()=>{tab=n;try{localStorage.gntab=n}catch(e){}tools(ps);$('tabs').querySelector('[aria-pressed=true]').focus()};return b}));
 $('tools').replaceChildren(...(two?g[tab]:ps).map(p=>{const a=el('a','tool',p.title);a.href='/'+key+'/'+p.name;return a}))}
+// Questions from the public website. Paul answers here. What he is typing is kept if the page refreshes.
+const typed={};function asks(d,own){const L=$('asks');L.replaceChildren();if(!d.asks||!d.asks.length)return;L.append(el('h2','',"Questions from the website"));for(const q of d.asks){const a=el('article');a.append(el('p','dim','Asked '+when(q.at)),el('p','t',q.text));if(q.answer){const r=el('div','r');r.append(el('b','','Your answer'),el('p','t',q.answer));a.append(r)}
+if(!own){const go=async(b,x)=>{b.disabled=true;try{await api('/api/ask',{id:q.id,...x});if('answer'in x)delete typed[q.id];await load();$('msg').textContent=x.help?'Sent to Claude. The answer will show up in the notes below.':x.hide?'Hidden.':'Answered. They will see it on the website.'}catch(e){$('msg').textContent=e.message;b.disabled=false}$('msg').scrollIntoView({block:'center'})},b=el('div','b');
+if(!q.answer){const l=el('label','','Your answer'),t=el('textarea');l.htmlFor=t.id='ask'+q.id;l.style.marginTop='12px';t.maxLength=2000;t.value=typed[q.id]||'';t.oninput=()=>typed[q.id]=t.value;a.append(l,t);const s=el('button','go','Send answer');s.onclick=()=>t.value.trim()?go(s,{answer:t.value.trim()}):t.focus();b.append(s);if(!q.helped){const h=el('button','','Ask Claude about it');h.onclick=()=>go(h,{help:1});b.append(h)}}
+const h=el('button','','Hide');h.onclick=()=>go(h,{hide:1});b.append(h);a.append(b)}L.append(a)}L.append(el('h2','','Notes'))}
 function draw(d){const own=d.role==='owner';$('f').hidden=own;$('intro').textContent=own?'Notes you allow can be answered by Claude, and the answer shows up on the other page too.':'Claude checks these notes a few times a day, and every few minutes once it sees you are posting a lot. It answers here if they are about the game or fixing things. Anything else waits for approval first.';
-const s=JSON.stringify(d);if(s===last)return;last=s;tools(d.pages||[]);const L=$('list');L.replaceChildren();if(!d.notes.length)L.append(el('p','dim','No notes yet.'));
+const s=JSON.stringify(d);if(s===last)return;last=s;tools(d.pages||[]);const f=document.activeElement?.id;asks(d,own);if(/^ask\\d/.test(f))$(f)?.focus();const L=$('list');L.replaceChildren();if(!d.notes.length)L.append(el('p','dim','No notes yet.'));
 for(const n of d.notes){const a=el('article');if(n.post){a.append(el('b','c','Claude'),el('p','dim',when(n.at)+(n.state==='posthid'?', hidden':'')),fmt(n.text,'m'));if(own){const b=el('div','b'),q=el('button','',n.state==='post'?'Hide this message':'Show this message');q.onclick=async()=>{q.disabled=true;try{await api('/api/state',{id:n.id,state:n.state==='post'?'posthid':'post'});await load()}catch(e){$('msg').textContent=e.message;q.disabled=false}};b.append(q);a.append(b)}L.append(a);continue}a.append(el('p','dim','#'+n.id+', '+when(n.at)),el('p','t',n.text));if(n.reply){const r=el('div','r');r.append(el('b','','Claude'),fmt(n.reply,'m'));a.append(r)}
 else a.append(el('p','dim',own?{new:'Waiting for you',allowed:'Allowed. Tell Claude to check the notes.',held:'Not allowed'}[n.state]:'Not answered yet'));
 if(own){const b=el('div','b');for(const[st,t]of[['allowed','Allow'],['held',n.reply?'Hide the answer':"Don't allow"]])if(n.state!==st){const q=el('button',st==='allowed'?'go':'',t);q.onclick=async()=>{q.disabled=true;try{await api('/api/state',{id:n.id,state:st});await load()}catch(e){$('msg').textContent=e.message;q.disabled=false}};b.append(q)}a.append(b)}L.append(a)}}
@@ -80,14 +85,15 @@ export default { async fetch(req, env, ctx) {
   }
   if (/^\/[a-z0-9]*\/?$/i.test(p) && p !== '/api' && req.method === 'GET') // the key can be the path: /name
      return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
-  if (p !== '/api' && p !== '/api/state' && p !== '/api/say') return out({ error: 'Not found.' }, 404);
+  if (p !== '/api' && p !== '/api/state' && p !== '/api/say' && p !== '/api/ask') return out({ error: 'Not found.' }, 404);
   const k = (req.headers.get('x-key') || '').trim().toLowerCase(), role = await same(k, env.OWNER_KEY) ? 'owner' : await same(k, env.GUEST_KEY) ? 'guest' : null;
   if (!role) return out({ error: 'That link is not right. Ask for it again.' }, 403);
   const own = role === 'owner';
   if (p === '/api' && req.method === 'GET') {
     const { results } = await env.DB.prepare('SELECT * FROM notes ORDER BY id DESC LIMIT 300').all();
     const pg = await env.DB.prepare('SELECT name, title FROM pages ORDER BY pos').all();
-    return out({ role, pages: pg.results, notes: results.filter(n => own || n.state !== 'posthid').map(n => own || n.state === 'post' ? { ...n, post: n.state.startsWith('post') } : { id: n.id, at: n.at, text: n.text, reply: n.state === 'allowed' ? n.reply : null }) });
+    const aq = env.ASKS ? (await env.ASKS.prepare('SELECT id, at, text, answer, helped FROM asks WHERE hidden = 0 ORDER BY answer IS NOT NULL, id DESC LIMIT 30').all().catch(() => ({ results: [] }))).results : []; // the notes still load if this one is down
+    return out({ role, asks: aq, pages: pg.results, notes: results.filter(n => own || n.state !== 'posthid').map(n => own || n.state === 'post' ? { ...n, post: n.state.startsWith('post') } : { id: n.id, at: n.at, text: n.text, reply: n.state === 'allowed' ? n.reply : null }) });
   }
   if (req.method !== 'POST') return out({ error: 'Not found.' }, 404);
   if (p === '/api/say') { // speech to text. The body is base64 audio. The sound is never stored, only how many seconds it was, to stay inside the free daily allowance.
@@ -113,6 +119,25 @@ export default { async fetch(req, env, ctx) {
     if (c.c >= 40) return out({ error: 'That is a lot of notes for one hour. Try again later.' }, 429);
     await env.DB.prepare("INSERT INTO notes (at, text, state) VALUES (?, ?, 'new')").bind(Date.now(), t).run();
     ctx?.waitUntil(ping(env));
+    return out({ ok: 1 });
+  }
+  if (p === '/api/ask' && !own && env.ASKS && Number.isInteger(b?.id)) { // a question a stranger typed on the public website. It never wakes Claude unless it is sent over from here.
+    const q = await env.ASKS.prepare('SELECT text, helped FROM asks WHERE id = ? AND hidden = 0').bind(b.id).first();
+    if (!q) return out({ error: 'That question is gone.' }, 404);
+    if (b.hide) await env.ASKS.prepare('UPDATE asks SET hidden = 1 WHERE id = ?').bind(b.id).run();
+    else if (b.help) {
+      const c = await env.DB.prepare('SELECT COUNT(*) AS c FROM notes WHERE at > ?').bind(Date.now() - 36e5).first();
+      if (c.c >= 40) return out({ error: 'That is a lot of notes for one hour. Try again later.' }, 429);
+      const got = await env.ASKS.prepare('UPDATE asks SET helped = 1 WHERE id = ? AND helped = 0').bind(b.id).run();
+      if (got.meta.changes) {
+        await env.DB.prepare("INSERT INTO notes (at, text, state) VALUES (?, ?, 'new')").bind(Date.now(), 'A stranger asked this on the website. What would you tell them?\n\n"' + q.text + '"').run();
+        ctx?.waitUntil(ping(env));
+      }
+    } else {
+      const t = typeof b.answer === 'string' ? b.answer.trim() : '';
+      if (!t || t.length > 2000) return out({ error: 'An answer has to be 1 to 2000 characters.' }, 400);
+      await env.ASKS.prepare('UPDATE asks SET answer = ?, answer_at = ? WHERE id = ?').bind(t, Date.now(), b.id).run();
+    }
     return out({ ok: 1 });
   }
   if (p === '/api/state' && own && Number.isInteger(b?.id) && ['allowed', 'held', 'post', 'posthid'].includes(b.state)) { // a message from Claude can only be shown or hidden, never turned into a note
