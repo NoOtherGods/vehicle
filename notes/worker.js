@@ -21,14 +21,16 @@ let last='';const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 // The start of a page's name picks its tab. Tabs with no pages do not show.
 const TABS=[['NGDV',/^ngdv/],['03 Tacoma',/^taco/],['Ram 3.6',/^penta/],['99 Wrangler',/^jeep/],['LLV',/^/]];
-// The LLV tab: one button on top, then lists that open. Hardest to figure out first. A page not named here goes in Extras.
-const TOP='start',GROUPS=[['Engine','idle card nostart cooling charge nocrank'],['Lights and electric','gauges signals column blower wipers lights horn dome'],['Extras','']],open={};
+// Tabs with a lot of pages: lists that open, hardest to figure out first. A page not named here goes in Extras. Other tabs show plain buttons.
+const TOP='start',GROUPS={LLV:[['Engine','idle card nostart cooling charge nocrank'],['Lights and electric','gauges signals column blower wipers lights horn dome'],['Extras','']],
+'03 Tacoma':[['Engine','tacoidle tacocard taconostart tacocooling tacocharge taconocrank'],['Lights and electric','tacogauges tacosignals tacoblower tacowipers tacolights tacohorn tacodome'],['Steering and brakes','tacosteer tacobrakesdraft'],['Extras','']],
+'Ram 3.6':[['Running and starting','pentamiss pentanostart pentanocrank'],['Noise, oil and heat','pentatick pentaoil pentahot'],['Extras','']]},open={};
 let tab='LLV';try{tab=localStorage.gntab||tab}catch(e){}
 function tools(ps){const g={LLV:[]};for(const p of ps){const n=TABS.find(t=>t[1].test(p.name))[0];(g[n]=g[n]||[]).push(p)}const two=Object.keys(g).length>1;if(!g[tab])tab='LLV';$('tabs').hidden=!two;
 $('tabs').replaceChildren(...Object.keys(g).map(n=>{const b=el('button','',n);b.type='button';b.setAttribute('aria-pressed',n===tab);b.onclick=()=>{tab=n;try{localStorage.gntab=n}catch(e){}tools(ps);$('tabs').querySelector('[aria-pressed=true]').focus()};return b}));
-const link=p=>{const a=el('a','tool',p.title);a.href='/'+key+'/'+p.name;return a},now=two?g[tab]:ps;if(tab!=='LLV')return $('tools').replaceChildren(...now.map(link));
+const link=p=>{const a=el('a','tool',p.title);a.href='/'+key+'/'+p.name;return a},now=two?g[tab]:ps;if(!GROUPS[tab])return $('tools').replaceChildren(...now.map(link));
 const left=new Map(now.map(p=>[p.name,p])),take=n=>{const p=left.get(n);left.delete(n);return p},o=[],t=take(TOP);if(t){const a=link(t);a.style.flexBasis='100%';o.push(a)}
-for(const[n,w]of GROUPS){const l=w?w.split(' ').map(take).filter(Boolean):[...left.values()];if(!l.length)continue;const d=el('details','grp'),b=el('div','b');d.open=!!open[n];d.ontoggle=()=>open[n]=d.open;d.append(el('summary','',n+' ('+l.length+')'));b.append(...l.map(link));d.append(b);o.push(d)}$('tools').replaceChildren(...o)}
+for(const[n,w]of GROUPS[tab]){const l=w?w.split(' ').map(take).filter(Boolean):[...left.values()];if(!l.length)continue;const d=el('details','grp'),b=el('div','b');const k=tab+n;d.open=!!open[k];d.ontoggle=()=>open[k]=d.open;d.append(el('summary','',n+' ('+l.length+')'));b.append(...l.map(link));d.append(b);o.push(d)}$('tools').replaceChildren(...o)}
 // Questions from the public website. Paul answers here. What he is typing is kept if the page refreshes.
 const typed={};function asks(d,own){const L=$('asks');L.replaceChildren();if(!d.asks||!d.asks.length)return;L.append(el('h2','',"Questions from the website"));for(const q of d.asks){const a=el('article');a.append(el('p','dim','Asked '+when(q.at)),el('p','t',q.text));if(q.answer){const r=el('div','r');r.append(el('b','','Your answer'),el('p','t',q.answer));a.append(r)}
 if(!own){const go=async(b,x)=>{b.disabled=true;try{await api('/api/ask',{id:q.id,...x});if('answer'in x)delete typed[q.id];await load();$('msg').textContent=x.help?'Sent to Claude. The answer will show up in the notes below.':x.hide?'Hidden.':'Answered. They will see it on the website.'}catch(e){$('msg').textContent=e.message;b.disabled=false}$('msg').scrollIntoView({block:'center'})},b=el('div','b');
