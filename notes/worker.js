@@ -20,7 +20,7 @@ const fmt=(s,c)=>{const o=el('div',c);let ul;for(const l of s.split('\\n')){if(!
 let last='';const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{'x-key':key,'content-type':'application/json'},body:b&&JSON.stringify(b)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Something went wrong. Try again.');return d};
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 // The start of a page's name picks its tab. Tabs with no pages do not show.
-const TABS=[['03 Tacoma',/^taco/],['Ram 3.6',/^penta/],['LLV',/^/]];
+const TABS=[['NGDV',/^ngdv/],['03 Tacoma',/^taco/],['Ram 3.6',/^penta/],['LLV',/^/]];
 let tab='LLV';try{tab=localStorage.gntab||tab}catch(e){}
 function tools(ps){const g={LLV:[]};for(const p of ps){const n=TABS.find(t=>t[1].test(p.name))[0];(g[n]=g[n]||[]).push(p)}const two=Object.keys(g).length>1;if(!g[tab])tab='LLV';$('tabs').hidden=!two;
 $('tabs').replaceChildren(...Object.keys(g).map(n=>{const b=el('button','',n);b.type='button';b.setAttribute('aria-pressed',n===tab);b.onclick=()=>{tab=n;try{localStorage.gntab=n}catch(e){}tools(ps);$('tabs').querySelector('[aria-pressed=true]').focus()};return b}));
