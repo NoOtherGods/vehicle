@@ -4,3 +4,8 @@ CREATE TABLE IF NOT EXISTS dictation (id INTEGER PRIMARY KEY AUTOINCREMENT, at I
 CREATE TABLE IF NOT EXISTS pings (at INTEGER NOT NULL); -- when Claude was woken, to keep it under the limits
 -- In its own database, garage-asks, so the public website can never reach the notes:
 -- CREATE TABLE asks (id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL UNIQUE, at INTEGER NOT NULL, text TEXT NOT NULL, answer TEXT, answer_at INTEGER, helped INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0);
+-- Also in the ASKS database. Counts only, never who. cards holds the public copies of the guides.
+-- CREATE TABLE hits (day TEXT NOT NULL, shop TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, shop, k));
+-- CREATE TABLE links (code TEXT PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL);
+-- CREATE TABLE feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, shop TEXT NOT NULL, k TEXT NOT NULL, yes INTEGER NOT NULL, text TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0);
+-- CREATE TABLE cards (name TEXT PRIMARY KEY, title TEXT NOT NULL, html TEXT NOT NULL);
