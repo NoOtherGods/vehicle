@@ -114,7 +114,7 @@ r.ondataavailable=e=>e.data.size&&c.push(e.data);r.onstop=()=>{clearInterval(iv)
 r.start(1000);t0=Date.now();b.disabled=false;b.classList.add('rec');const tick=()=>{const n=Math.floor((Date.now()-t0)/1000);b.textContent='Stop, '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0');if(n>=180&&r)r.stop()};tick();iv=setInterval(tick,500)};idle()}
 mic($('mic'),$('x'),$('msg'),key);
 // A clip that plays once on each phone, before the page can be used. If it cannot load, the page opens as normal.
-const FILM='gnfilm1';async function film(){try{if(localStorage[FILM])return;localStorage[FILM+'t']=1;delete localStorage[FILM+'t']}catch(e){return}
+const FILMON=false,FILM='gnfilm1';async function film(){try{if(localStorage[FILM])return;localStorage[FILM+'t']=1;delete localStorage[FILM+'t']}catch(e){return}
 const f=el('div'),p=el('p','','Loading...');f.id='film';f.setAttribute('role','dialog');f.setAttribute('aria-modal','true');f.setAttribute('aria-label','Video');const rest=[...document.body.children].filter(x=>x.localName!=='script');let v,u,wd;
 const end=ok=>{clearTimeout(wd);if(ok)try{localStorage[FILM]=1}catch(e){}f.remove();rest.forEach(x=>x.inert=false);document.body.classList.remove('film');if(u)URL.revokeObjectURL(u)},alive=()=>{clearTimeout(wd);wd=setTimeout(()=>end(false),20000)};
 try{const get=async(i,k)=>{try{const r=await fetch('/api/clip?n='+i,{headers:{'x-key':key}});if(!r.ok)throw r.status;return r}catch(e){if(k>2||e===404)throw e;await new Promise(y=>setTimeout(y,k*800));return get(i,k+1)}},part=async i=>{const r=await get(i,1);const b=atob(await r.text()),a=new Uint8Array(b.length);for(let j=0;j<b.length;j++)a[j]=b.charCodeAt(j);alive();return[a,+r.headers.get('x-parts')]};
@@ -123,7 +123,7 @@ const[a,n]=await part(0),all=[a];for(let i=1;i<n;i+=3){all.push(...(await Promis
 u=URL.createObjectURL(new Blob(all,{type:'video/mp4'}));v=el('video');v.playsInline=true;v.src=u;v.disablePictureInPicture=true;const b=el('button','','Play');b.type='button';
 const go=async()=>{b.hidden=true;try{await v.play()}catch(e){b.hidden=false}};b.onclick=go;v.onended=()=>end(true);v.onerror=()=>end(false);v.onpause=()=>{if(!v.ended){b.textContent='Keep watching';b.hidden=false;b.focus()}};document.addEventListener('visibilitychange',()=>document.hidden&&v.pause());
 f.replaceChildren(v,b);b.focus()}catch(e){end(false)}}
-load().then(()=>{if(data?.role==='guest')film()});setInterval(()=>status(),5000);setInterval(()=>document.hidden||load(),20000);document.addEventListener('visibilitychange',()=>document.hidden||load());
+load().then(()=>{if(FILMON&&data?.role==='guest')film()});setInterval(()=>status(),5000);setInterval(()=>document.hidden||load(),20000);document.addEventListener('visibilitychange',()=>document.hidden||load());
 </script></body></html>`;
 // The traffic report. Owner only. Counts from the public sites: visits by day, how far people got, and which link was opened.
 const REPORT = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Traffic</title><style>
