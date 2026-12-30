@@ -127,7 +127,7 @@ const same = async (a, b) => { // compare hashes, so timing says nothing about t
   const [x, y] = [await h(a), await h(b)]; let d = 0; for (let i = 0; i < 32; i++) d |= x[i] ^ y[i]; return d === 0;
 };
 // Wakes Claude when a note comes in. It never sends the note, only that there is one. Off until the secret PING_TOKEN is set.
-// At most one every 2 minutes and 200 a day. Claude checks again before it stops, so a note that lands in between still gets read.
+// At most one every 5 minutes and 100 a day. Claude checks again before it stops, so a note that lands in between still gets read.
 const PING_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01WS99wqsWWsna2kHVUitTjk/fire'; // useless without the token
 // When Paul is on a roll (3 notes in 30 minutes) this wakes the main chat, which can build things. Off until TAKEOVER_TOKEN is set.
 // It goes back to the answerer if that ping fails, or if a note has already waited 15 minutes for the main chat.
@@ -137,7 +137,7 @@ export async function ping(env) {
   if (!env.PING_TOKEN) return;
   const now = Date.now();
   try {
-    const got = await env.DB.prepare('INSERT INTO pings (at) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM pings WHERE at > ?2) AND (SELECT COUNT(*) FROM pings WHERE at > ?3) < 200').bind(now, now - 12e4, now - 864e5).run();
+    const got = await env.DB.prepare('INSERT INTO pings (at) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM pings WHERE at > ?2) AND (SELECT COUNT(*) FROM pings WHERE at > ?3) < 100').bind(now, now - 3e5, now - 864e5).run();
     if (!got.meta.changes) return;
     if (env.TAKEOVER_TOKEN) {
       const n = await env.DB.prepare("SELECT COUNT(*) AS c, SUM(CASE WHEN state='new' AND reply IS NULL AND at < ?2 THEN 1 ELSE 0 END) AS late FROM notes WHERE at > ?1 AND state NOT LIKE 'post%'").bind(now - 18e5, now - 9e5).first();
