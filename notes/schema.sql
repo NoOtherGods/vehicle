@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS jobs (note_id INTEGER PRIMARY KEY, at INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS readings (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, k TEXT NOT NULL, v REAL NOT NULL, u TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0); -- readings off trucks that run right. k: card:step, one or more
 CREATE TABLE IF NOT EXISTS proof (note_id INTEGER PRIMARY KEY, v TEXT NOT NULL, clues TEXT NOT NULL, end TEXT NOT NULL); -- a finished job sent from the clue map: which clues, and which cause it was
 CREATE TABLE IF NOT EXISTS marks (note_id INTEGER PRIMARY KEY, m INTEGER NOT NULL, at INTEGER NOT NULL); -- what he did with a message. 1 saved for later, 2 checked off. No row means new
+CREATE TABLE IF NOT EXISTS clip (n INTEGER PRIMARY KEY, data TEXT NOT NULL); -- one video for Paul's page, cut in base64 pieces
 -- In its own database, garage-asks, so the public website can never reach the notes:
 -- CREATE TABLE asks (id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL UNIQUE, at INTEGER NOT NULL, text TEXT NOT NULL, answer TEXT, answer_at INTEGER, helped INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0);
 -- Also in the ASKS database. Counts only, never who. cards holds the public copies of the guides.
