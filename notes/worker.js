@@ -142,6 +142,7 @@ export async function ping(env) {
     if (env.TAKEOVER_TOKEN) {
       const n = await env.DB.prepare("SELECT COUNT(*) AS c, SUM(CASE WHEN state='new' AND reply IS NULL AND at < ?2 THEN 1 ELSE 0 END) AS late FROM notes WHERE at > ?1 AND state NOT LIKE 'post%'").bind(now - 18e5, now - 9e5).first();
       if (n.c >= 3 && !n.late && await fire(TAKEOVER_URL, env.TAKEOVER_TOKEN)) { await env.DB.prepare("UPDATE pings SET who='main' WHERE at = ?1").bind(now).run(); return; } // the answerer sees this mark and stays out
+      await env.DB.prepare("UPDATE pings SET who = NULL WHERE who = 'main'").run(); // the answerer has it now
     }
     await fire(env.PING_URL || PING_URL, env.PING_TOKEN);
   } catch (e) { console.log('ping', e.message); }
