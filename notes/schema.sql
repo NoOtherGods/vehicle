@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS pings (at INTEGER NOT NULL); -- when Claude was woken
 CREATE TABLE IF NOT EXISTS jobs (note_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, veh TEXT NOT NULL, hours REAL, rate REAL, cost REAL, parts TEXT NOT NULL, found TEXT NOT NULL, back INTEGER NOT NULL DEFAULT 0, back_at INTEGER, back_text TEXT NOT NULL DEFAULT ''); -- time and cost on a note. back: 1 stayed fixed, 2 came back
 CREATE TABLE IF NOT EXISTS readings (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, k TEXT NOT NULL, v REAL NOT NULL, u TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0); -- readings off trucks that run right. k: card:step, one or more
 CREATE TABLE IF NOT EXISTS proof (note_id INTEGER PRIMARY KEY, v TEXT NOT NULL, clues TEXT NOT NULL, end TEXT NOT NULL); -- a finished job sent from the clue map: which clues, and which cause it was
+CREATE TABLE IF NOT EXISTS marks (note_id INTEGER PRIMARY KEY, m INTEGER NOT NULL, at INTEGER NOT NULL); -- what he did with a message. 1 saved for later, 2 checked off. No row means new
 -- In its own database, garage-asks, so the public website can never reach the notes:
 -- CREATE TABLE asks (id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL UNIQUE, at INTEGER NOT NULL, text TEXT NOT NULL, answer TEXT, answer_at INTEGER, helped INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0);
 -- Also in the ASKS database. Counts only, never who. cards holds the public copies of the guides.
