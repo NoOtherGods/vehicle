@@ -127,16 +127,23 @@ const same = async (a, b) => { // compare hashes, so timing says nothing about t
   const [x, y] = [await h(a), await h(b)]; let d = 0; for (let i = 0; i < 32; i++) d |= x[i] ^ y[i]; return d === 0;
 };
 // Wakes Claude when a note comes in. It never sends the note, only that there is one. Off until the secret PING_TOKEN is set.
-// At most one every 2 minutes and 40 a day. Claude checks again before it stops, so a note that lands in between still gets read.
+// At most one every 2 minutes and 80 a day. Claude checks again before it stops, so a note that lands in between still gets read.
 const PING_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01WS99wqsWWsna2kHVUitTjk/fire'; // useless without the token
-async function ping(env) {
+// When Paul is on a roll (3 notes in 30 minutes) this wakes the main chat, which can build things. Off until TAKEOVER_TOKEN is set.
+// It goes back to the answerer if that ping fails, or if a note has already waited 15 minutes for the main chat.
+const TAKEOVER_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_018zDkBqGe3wev1VrEnKCwfS/fire';
+const fire = async (url, token) => { try { const r = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + token, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'experimental-cc-routine-2026-04-01', 'content-type': 'application/json' }, body: '{}' }); if (!r.ok) console.log('ping', r.status); return r.ok; } catch (e) { console.log('ping', e.message); return false; } };
+export async function ping(env) {
   if (!env.PING_TOKEN) return;
   const now = Date.now();
   try {
     const got = await env.DB.prepare('INSERT INTO pings (at) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM pings WHERE at > ?2) AND (SELECT COUNT(*) FROM pings WHERE at > ?3) < 80').bind(now, now - 12e4, now - 864e5).run();
     if (!got.meta.changes) return;
-    const r = await fetch(env.PING_URL || PING_URL, { method: 'POST', headers: { authorization: 'Bearer ' + env.PING_TOKEN, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'experimental-cc-routine-2026-04-01', 'content-type': 'application/json' }, body: '{}' });
-    if (!r.ok) console.log('ping', r.status);
+    if (env.TAKEOVER_TOKEN) {
+      const n = await env.DB.prepare("SELECT COUNT(*) AS c, SUM(CASE WHEN state='new' AND reply IS NULL AND at < ?2 THEN 1 ELSE 0 END) AS late FROM notes WHERE at > ?1 AND state NOT LIKE 'post%'").bind(now - 18e5, now - 9e5).first();
+      if (n.c >= 3 && !n.late && await fire(TAKEOVER_URL, env.TAKEOVER_TOKEN)) { await env.DB.prepare("UPDATE pings SET who='main' WHERE at = ?1").bind(now).run(); return; } // the answerer sees this mark and stays out
+    }
+    await fire(env.PING_URL || PING_URL, env.PING_TOKEN);
   } catch (e) { console.log('ping', e.message); }
 }
 export default { async fetch(req, env, ctx) {
