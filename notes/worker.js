@@ -120,7 +120,7 @@ r.ondataavailable=e=>e.data.size&&c.push(e.data);r.onstop=()=>{clearInterval(iv)
 r.start(1000);t0=Date.now();b.disabled=false;b.classList.add('rec');const tick=()=>{const n=Math.floor((Date.now()-t0)/1000);b.textContent='Stop, '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0');if(n>=180&&r)r.stop()};tick();iv=setInterval(tick,500)};idle()}
 mic($('mic'),$('x'),$('msg'),key);
 // A clip that plays once on each phone, before the page can be used. If it cannot load, the page opens as normal.
-const FILMAT=Date.UTC(2026,11,30,23,32),FILM='gnfilm1';async function film(){try{if(localStorage[FILM])return;localStorage[FILM+'t']=1;delete localStorage[FILM+'t']}catch(e){return}
+const FILMAT=Date.UTC(2026,11,30,20,45),FILM='gnfilm1';async function film(){try{if(localStorage[FILM])return;localStorage[FILM+'t']=1;delete localStorage[FILM+'t']}catch(e){return}
 const f=el('div'),p=el('p','','Loading...');f.id='film';f.setAttribute('role','dialog');f.setAttribute('aria-modal','true');f.setAttribute('aria-label','Video');const rest=[...document.body.children].filter(x=>x.localName!=='script');let v,u,wd;
 const end=ok=>{clearTimeout(wd);if(ok)try{localStorage[FILM]=1}catch(e){}f.remove();rest.forEach(x=>x.inert=false);document.body.classList.remove('film');if(u)URL.revokeObjectURL(u)},alive=()=>{clearTimeout(wd);wd=setTimeout(()=>end(false),20000)};
 try{const get=async(i,k)=>{try{const r=await fetch('/api/clip?n='+i,{headers:{'x-key':key}});if(!r.ok)throw r.status;return r}catch(e){if(k>2||e===404)throw e;await new Promise(y=>setTimeout(y,k*800));return get(i,k+1)}},part=async i=>{const r=await get(i,1);const b=atob(await r.text()),a=new Uint8Array(b.length);for(let j=0;j<b.length;j++)a[j]=b.charCodeAt(j);alive();return[a,+r.headers.get('x-parts')]};
@@ -351,8 +351,8 @@ export default { async fetch(req, env, ctx) {
   const own = role === 'owner';
   const day = async d => out({ rows: (await env.DB.prepare('SELECT * FROM day WHERE day = ? ORDER BY pos, id').bind(d).all().catch(() => ({ results: [] }))).results, days: (await env.DB.prepare('SELECT DISTINCT day FROM day ORDER BY day DESC LIMIT 60').all().catch(() => ({ results: [] }))).results.map(r => r.day) }), isDay = d => typeof d === 'string' && /^20\d\d-[01]\d-[0-3]\d$/.test(d);
   if (p === '/api/day' && !own && req.method === 'GET') { const d = new URL(req.url).searchParams.get('d'); return isDay(d) ? day(d) : out({ error: 'Not found.' }, 404); }
-  if (p === '/api/clip' && req.method === 'GET') { // one piece of the video, as base64 text. Not before 5:32 pm Central on December 30
-    if (Date.now() < Date.UTC(2026, 11, 30, 23, 32)) return out({ error: 'Not found.' }, 404);
+  if (p === '/api/clip' && req.method === 'GET') { // one piece of the video, as base64 text. Not before 2:45 pm Central on December 30
+    if (Date.now() < Date.UTC(2026, 11, 30, 20, 45)) return out({ error: 'Not found.' }, 404);
     const c = await env.DB.prepare('SELECT data, (SELECT COUNT(*) FROM clip) AS parts FROM clip WHERE n = ?').bind(Number(new URL(req.url).searchParams.get('n')) || 0).first().catch(() => null);
     return c ? new Response(c.data, { headers: { ...H, 'content-type': 'text/plain', 'x-parts': String(c.parts) } }) : out({ error: 'Not found.' }, 404);
   }
