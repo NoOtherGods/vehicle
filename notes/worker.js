@@ -112,7 +112,7 @@ async function ping(env) {
   if (!env.PING_TOKEN) return;
   const now = Date.now();
   try {
-    const got = await env.DB.prepare('INSERT INTO pings (at) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM pings WHERE at > ?2) AND (SELECT COUNT(*) FROM pings WHERE at > ?3) < 40').bind(now, now - 12e4, now - 864e5).run();
+    const got = await env.DB.prepare('INSERT INTO pings (at) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM pings WHERE at > ?2) AND (SELECT COUNT(*) FROM pings WHERE at > ?3) < 80').bind(now, now - 12e4, now - 864e5).run();
     if (!got.meta.changes) return;
     const r = await fetch(env.PING_URL || PING_URL, { method: 'POST', headers: { authorization: 'Bearer ' + env.PING_TOKEN, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'experimental-cc-routine-2026-04-01', 'content-type': 'application/json' }, body: '{}' });
     if (!r.ok) console.log('ping', r.status);
