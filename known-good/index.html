@@ -83,7 +83,7 @@ let q=0;function frame(){q=0;if(near(O)){const p=prog(O);if(!still)big.style.tra
 // The truck draws itself, then walks through the systems until somebody taps one. The fleet plays once.
 const run=(ms,f)=>{const t0=performance.now(),k=t=>{const p=cl((t-t0)/ms);f(p);p<1&&requestAnimationFrame(k)};requestAnimationFrame(k)},draw=p=>{rig.style.setProperty('--off',1-ss(0,.8,p));rig.style.setProperty('--in',ss(.5,1,p));out.style.opacity=ss(.5,1,p)};let fp=still?1:0,drawn=still,played=still;pick(0);draw(still?1:0);
 new IntersectionObserver(([e])=>{clearInterval(timer);if(!e.isIntersecting)return;if(!drawn){drawn=true;run(1000,draw)}if(!held)timer=setInterval(()=>pick((cur+1)%Y.length),1700)},{threshold:.45}).observe(T);
-new IntersectionObserver(([e])=>{if(e.isIntersecting&&!played){played=true;run(5200,p=>fleet(fp=p))}},{threshold:.5}).observe(F);
+new IntersectionObserver(([e])=>{if(e.isIntersecting&&!played){played=true;run(10400,p=>fleet(fp=p))}},{threshold:.5}).observe(F);
 const ask=()=>{q=q||requestAnimationFrame(frame)};addEventListener('scroll',ask,{passive:true});addEventListener('resize',()=>{lay();fleet(fp);ask()});lay();fleet(fp);frame();
 // 4. gentle arrivals
 const io=new IntersectionObserver(l=>l.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.2});A('.rise').forEach(e=>io.observe(e));
