@@ -114,7 +114,7 @@ r.ondataavailable=e=>e.data.size&&c.push(e.data);r.onstop=()=>{clearInterval(iv)
 r.start(1000);t0=Date.now();b.disabled=false;b.classList.add('rec');const tick=()=>{const n=Math.floor((Date.now()-t0)/1000);b.textContent='Stop, '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0');if(n>=180&&r)r.stop()};tick();iv=setInterval(tick,500)};idle()}
 mic($('mic'),$('x'),$('msg'),key);
 // A clip that plays once on each phone, before the page can be used. If it cannot load, the page opens as normal.
-const FILM='gnfilm1';async function film(){if(Date.now()<+new Date(2026,11,30,8,30))return;try{if(localStorage[FILM])return;localStorage[FILM+'t']=1;delete localStorage[FILM+'t']}catch(e){return}
+const FILM='gnfilm1';async function film(){try{if(localStorage[FILM])return;localStorage[FILM+'t']=1;delete localStorage[FILM+'t']}catch(e){return}
 const f=el('div'),p=el('p','','Loading...');f.id='film';f.setAttribute('role','dialog');f.setAttribute('aria-modal','true');f.setAttribute('aria-label','Video');const rest=[...document.body.children].filter(x=>x.localName!=='script');let v,u,wd;
 const end=ok=>{clearTimeout(wd);if(ok)try{localStorage[FILM]=1}catch(e){}f.remove();rest.forEach(x=>x.inert=false);document.body.classList.remove('film');if(u)URL.revokeObjectURL(u)},alive=()=>{clearTimeout(wd);wd=setTimeout(()=>end(false),20000)};
 try{const get=async(i,k)=>{try{const r=await fetch('/api/clip?n='+i,{headers:{'x-key':key}});if(!r.ok)throw r.status;return r}catch(e){if(k>2||e===404)throw e;await new Promise(y=>setTimeout(y,k*800));return get(i,k+1)}},part=async i=>{const r=await get(i,1);const b=atob(await r.text()),a=new Uint8Array(b.length);for(let j=0;j<b.length;j++)a[j]=b.charCodeAt(j);alive();return[a,+r.headers.get('x-parts')]};
