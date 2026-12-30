@@ -129,7 +129,7 @@ export default { async fetch(req, env, ctx) {
   }
   if (/^\/[a-z0-9]*\/?$/i.test(p) && p !== '/api' && req.method === 'GET') // the key can be the path: /name
      return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
-  if (p !== '/api' && p !== '/api/state' && p !== '/api/say' && p !== '/api/ask' && p !== '/api/site' && p !== '/api/job' && p !== '/api/good') return out({ error: 'Not found.' }, 404);
+  if (p !== '/api' && p !== '/api/state' && p !== '/api/say' && p !== '/api/ask' && p !== '/api/site' && p !== '/api/job' && p !== '/api/good' && p !== '/api/map') return out({ error: 'Not found.' }, 404);
   const k = (req.headers.get('x-key') || '').trim().toLowerCase(), role = await same(k, env.OWNER_KEY) ? 'owner' : await same(k, env.GUEST_KEY) ? 'guest' : null;
   if (!role) return out({ error: 'That link is not right. Ask for it again.' }, 403);
   const own = role === 'owner';
@@ -158,6 +158,8 @@ export default { async fetch(req, env, ctx) {
   }
   if (p === '/api/good' && req.method === 'GET')
     return out({ list: (await env.DB.prepare('SELECT id, at, k, v, u, note FROM readings WHERE hidden = 0 ORDER BY id DESC LIMIT 2000').all()).results });
+  if (p === '/api/map' && req.method === 'GET') // finished jobs sent from the clue map, with whether the fix held. Hidden notes do not count.
+    return out({ list: (await env.DB.prepare("SELECT p.v, p.clues, p.end, COALESCE(j.back, 0) AS back FROM proof p JOIN notes n ON n.id = p.note_id LEFT JOIN jobs j ON j.note_id = p.note_id WHERE n.state != 'held' ORDER BY p.note_id DESC LIMIT 1000").all()).results.map(r => ({ ...r, clues: r.clues.split(' ') })) });
   if (req.method !== 'POST') return out({ error: 'Not found.' }, 404);
   if (p === '/api/say') { // speech to text. The body is base64 audio. The sound is never stored, only how many seconds it was, to stay inside the free daily allowance.
     if (+req.headers.get('content-length') > 8e6) return out({ error: 'That recording is too long. Keep it under 3 minutes.', drop: 1 }, 413);
@@ -182,8 +184,11 @@ export default { async fetch(req, env, ctx) {
     if (c.c >= 40) return out({ error: 'That is a lot of notes for one hour. Try again later.' }, 429);
     const j = b.job && typeof b.job === 'object' ? cleanJob(b.job) : null;
     if (typeof j === 'string') return out({ error: j }, 400);
+    const mp = b.map && typeof b.map === 'object' ? b.map : null, word = v => typeof v === 'string' && /^[a-z0-9]{1,8}$/.test(v);
+    if (mp && !(typeof mp.v === 'string' && mp.v.length < 30 && word(mp.end) && Array.isArray(mp.clues) && mp.clues.length < 20 && mp.clues.every(word))) return out({ error: 'Those clues did not come through. Try again.' }, 400);
     const now = Date.now(), row = await env.DB.prepare("INSERT INTO notes (at, text, state) VALUES (?, ?, 'new') RETURNING id").bind(now, t).first();
     if (j) await env.DB.prepare('INSERT INTO jobs (note_id, at, veh, hours, rate, cost, parts, found) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(row.id, now, ...j).run();
+    if (mp) await env.DB.prepare('INSERT INTO proof (note_id, v, clues, end) VALUES (?, ?, ?, ?)').bind(row.id, mp.v, mp.clues.join(' '), mp.end).run();
     ctx?.waitUntil(ping(env));
     return out({ ok: 1 });
   }
