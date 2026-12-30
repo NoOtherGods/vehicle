@@ -32,7 +32,7 @@ const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=nu
 const TOOLS=[['Postal','#llv',[['LLV: engine','idle card nostart cooling charge nocrank'],['LLV: lights and electric','gauges signals column blower wipers lights horn dome'],['LLV: the rest','*'],['NGDV',/^ngdv/],['Ram 3.6',/^penta/]]],
 ['Heavy','#casc',[['Books, recalls and forum fixes','cascbook cascrecall cascforum'],['Cascadia: starting and electric','casccrank cascnostart cascpower casccodes'],['Cascadia: engine and exhaust','cascegr casccool cascdpf cascdef'],['Cascadia: cab and radar',/^casc(?!mack)/],['Mack',/^cascmack/],['Bucket and crane trucks',/^util/]]],
 ['Personal','#taco',[['2003 Tacoma: engine','tacoidle tacocard taconostart tacocooling tacocharge taconocrank'],['2003 Tacoma: the rest',/^taco(?!honda|nissan)/],['1999 Wrangler',/^jeep/],['2011 Accord',/^tacohonda/],['2011 Frontier',/^taconissan/]]],
-['More','',[['After a job, and the website','sendjob sitequiz logos'],['Practice trucks',/^prac|^case1/],['Company pitches',/^pitch/]]]],TOP=['start','makecard','connect','knowngood'],ASK='ask',SHELF='shelf',SHOPT='wire prove triage trainer held pocket shopbox'.split(' '),SHOPN='Shop tools';
+['More','',[['After a job, and the website','sendjob sitequiz logos'],['Practice trucks',/^prac|^case1/],['Company pitches',/^pitch/]]]],TOP=['start','makecard','connect','knowngood'],ASK='ask',SHELF='shelf',SHOPT='wire volts prove triage trainer held pocket shopbox'.split(' '),SHOPN='Shop tools';
 let tab='',open={},seen=[];try{tab=localStorage.gntab||'';open=JSON.parse(localStorage.gnopen||'{}')||{}}catch(e){}
 const plain=t=>t.toLowerCase().replace(/[^a-z0-9 ]/g,'');
 function link(p,hash,where){const m=p.title.split(' (first draft)'),a=el('a','tool',m[0]);a.href='/'+key+'/'+p.name+(hash||'');const n=[where,m.length>1&&'First draft'].filter(Boolean).join(', ');if(n)a.append(el('small','',n));return a}
@@ -133,6 +133,28 @@ const cleanJob = j => {
 const SHOP = `<script>{const K='gnr',c=location.pathname.split('/')[2],show=l=>{for(const s of document.querySelectorAll('section[id^="s-"]')){const r=l.filter(x=>x.k.split(' ').includes(c+':'+s.id.slice(2)));if(!r.length||s.querySelector('.good'))continue;const v=r.map(x=>x.v),a=Math.min(...v),b=Math.max(...v),p=document.createElement('p');p.className='want good';p.style.color='var(--ok)';p.textContent='Good ones in your shop: '+(a===b?a:a+' to '+b)+' '+r[0].u+' ('+v.length+(v.length>1?' readings':' reading')+')';(s.querySelector('.want')||s.querySelector('h2')).after(p)}};
 fetch('/api/good',{headers:{'x-key':location.pathname.split('/')[1]}}).then(r=>r.ok?r.json():0).then(d=>{if(!d)return;try{localStorage[K]=JSON.stringify(d.list)}catch(e){}show(d.list)}).catch(()=>{try{show(JSON.parse(localStorage[K]||'[]'))}catch(e){}})}</script>`;
 // Goes on every step by step card: hands-free voice, the work order, and the handoff link. All of it runs on the phone.
+// Also on every step by step card: the basics, and proved against guessed.
+const BASIC = String.raw`<style>
+#kfirst,#kstuck{background:var(--card);border:1px solid var(--line);border-left:8px solid var(--tag);border-radius:6px;padding:0 14px;margin:12px 0}#kfirst>summary,#kstuck>summary{min-height:52px;display:flex;align-items:center;gap:10px;font-weight:700;cursor:pointer}#kfirst[open],#kstuck[open]{padding-bottom:12px}#kfirst.done{border-left-color:var(--ok)}#kfirst>summary span{margin-left:auto;color:var(--dim);font-size:15px}
+#kfirst label{display:flex;align-items:center;gap:12px;min-height:46px;padding:4px 0;border-top:1px solid var(--line);font-weight:500;cursor:pointer}#kfirst input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--ok)}#kstuck h4{font-size:17px;margin:12px 0 2px}#kstuck ul{margin:0;padding-left:20px}
+</style>
+<script>{
+const $=i=>document.getElementById(i),E=(t,s)=>{const e=document.createElement(t);if(s!=null)e.textContent=s;return e},K='gnbasic-'+location.pathname.split('/')[2],get=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch(e){return d}},put=(k,v)=>{try{localStorage[k]=JSON.stringify(v)}catch(e){}};
+const L=['I saw it act up myself','I know what was worked on last','Battery, fuses and grounds are good','It has fuel, and the fluids are right','I looked for loose plugs, rubbed wires and leaks'];let on=get(K,[]);
+const secs=()=>[...document.querySelectorAll('section[id^="s-"]')].filter(s=>!s.hidden),name=s=>s.querySelector('h2').textContent.trim();
+// Basics first. It folds itself once they are all checked, and stays the way it was left.
+const d=E('details');d.id='kfirst';const h=E('summary','Basics first'),n=E('span');h.append(n);d.append(h);const show=()=>{n.textContent=on.length+' of '+L.length;d.classList.toggle('done',on.length===L.length)};
+const box=L.map((t,i)=>{const l=E('label'),c=E('input');c.type='checkbox';c.checked=on.includes(i);c.onchange=()=>{on=on.filter(x=>x!==i);if(c.checked)on.push(i);put(K,on);show();if(on.length===L.length)d.open=false};l.append(c,t);d.append(l);return c});
+d.open=on.length<L.length&&get('gnbasicopen',true);h.onclick=()=>put('gnbasicopen',!d.open);show();
+// Stuck: what the readings prove, and what is still a guess.
+const s=E('details');s.id='kstuck';const w=E('div');s.append(E('summary','Stuck? Sort it out'),w);
+const fill=()=>{w.replaceChildren();const g=(t,l,none)=>{w.append(E('h4',t));if(!l.length)return w.append(E('p',none));const u=E('ul');l.slice(0,12).forEach(x=>u.append(E('li',name(x))));if(l.length>12)u.append(E('li','And '+(l.length-12)+' more'));w.append(u)},S=secs(),k=c=>S.filter(x=>x.classList.contains(c));
+g('You proved these are good',k('ok'),'Nothing yet.');g('These read wrong',[...k('bad'),...k('warn')],'Nothing yet.');g('Still a guess',S.filter(x=>!['ok','bad','warn'].some(c=>x.classList.contains(c))),'Nothing. You checked it all.');
+const p=E('p','If the part you want to buy is not backed up by the top two lists, you are guessing. Go back to the last thing you know for sure and take one step from there.');p.style.cssText='margin-top:12px;font-weight:600';w.append(p)};s.firstChild.onclick=fill;$('list').addEventListener('click',()=>setTimeout(()=>s.open&&fill()));$('list').addEventListener('input',()=>setTimeout(()=>s.open&&fill()));
+$('list').before(d,s);
+if([...document.querySelectorAll('section[id^="s-"] .in span')].some(x=>/^(V|A|ohms?|volts|amps)$/i.test(x.textContent.trim()))){const a=E('a','Volts, amps and ohms: do the math');a.href='./volts';a.style.cssText='display:flex;align-items:center;min-height:44px';s.after(a)}
+$('new')?.addEventListener('click',()=>setTimeout(()=>{if(secs().some(x=>x.className)||document.querySelector('#new').textContent.startsWith('Tap'))return;on=[];put(K,on);box.forEach(c=>c.checked=false);show();d.open=get('gnbasicopen',true);s.open=false}));
+}</script>`;
 const KIT = String.raw`<style>
 #kbar{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}#kbar button{flex:1 1 30%;min-height:52px;padding:8px 6px;font-size:16px;line-height:1.15}#kbar .kt{flex-basis:100%;background:var(--tag);color:var(--tagink);border-color:var(--tagink);font-size:18px}
 #kin{border-left-color:var(--tag)}
@@ -268,7 +290,7 @@ export default { async fetch(req, env, ctx) {
     if (!(await same(k, env.OWNER_KEY) || await same(k, env.GUEST_KEY))) return out({ error: 'Not found.' }, 404);
     if (m[2] === 'sw.js') return new Response(SW, { headers: { ...H, 'content-type': 'text/javascript;charset=utf-8' } });
     const g = await env.DB.prepare('SELECT html FROM pages WHERE name = ?').bind(m[2].toLowerCase()).first();
-    return g ? new Response(/id="say"/.test(g.html) ? g.html.replace('</body>', () => (g.html.includes("s.id='s-'+q.k") && g.html.includes('id="list"') ? KIT : '') + SHOP + '</body>') : g.html, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } }) : out({ error: 'Not found.' }, 404);
+    return g ? new Response(/id="say"/.test(g.html) ? g.html.replace('</body>', () => (g.html.includes("s.id='s-'+q.k") && g.html.includes('id="list"') ? KIT + BASIC : '') + SHOP + '</body>') : g.html, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } }) : out({ error: 'Not found.' }, 404);
   }
   if (/^\/[a-z0-9]*\/?$/i.test(p) && p !== '/api' && req.method === 'GET') // the key can be the path: /name
      return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
