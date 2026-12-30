@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL, reply TEXT, reply_at INTEGER);
 CREATE TABLE IF NOT EXISTS pages (name TEXT PRIMARY KEY, title TEXT NOT NULL, pos INTEGER NOT NULL, html TEXT NOT NULL); -- tools and demos, only served with a key
 CREATE TABLE IF NOT EXISTS dictation (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, secs INTEGER NOT NULL); -- length only, never the sound or the words
-CREATE TABLE IF NOT EXISTS pings (at INTEGER NOT NULL, who TEXT); -- when Claude was woken, to keep it under the limits
+CREATE TABLE IF NOT EXISTS pings (at INTEGER NOT NULL, who TEXT, ok INTEGER); -- when Claude was woken, to keep it under the limits
 CREATE TABLE IF NOT EXISTS jobs (note_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, veh TEXT NOT NULL, hours REAL, rate REAL, cost REAL, parts TEXT NOT NULL, found TEXT NOT NULL, back INTEGER NOT NULL DEFAULT 0, back_at INTEGER, back_text TEXT NOT NULL DEFAULT ''); -- time and cost on a note. back: 1 stayed fixed, 2 came back
 CREATE TABLE IF NOT EXISTS readings (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, k TEXT NOT NULL, v REAL NOT NULL, u TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0); -- readings off trucks that run right. k: card:step, one or more
 CREATE TABLE IF NOT EXISTS proof (note_id INTEGER PRIMARY KEY, v TEXT NOT NULL, clues TEXT NOT NULL, end TEXT NOT NULL); -- a finished job sent from the clue map: which clues, and which cause it was
