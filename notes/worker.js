@@ -21,7 +21,7 @@ const fmt=(s,c)=>{const o=el('div',c);let ul;for(const l of s.split('\\n')){if(!
 let last='';const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{'x-key':key,'content-type':'application/json'},body:b&&JSON.stringify(b)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Something went wrong. Try again.');return d};
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 // The start of a page's name picks its tab. Tabs with no pages do not show.
-const TABS=[['NGDV',/^ngdv/],['03 Tacoma',/^taco/],['Ram 3.6',/^penta/],['99 Wrangler',/^jeep/],['LLV',/^/]];
+const TABS=[['NGDV',/^ngdv/],['03 Tacoma',/^taco/],['Ram 3.6',/^penta/],['99 Wrangler',/^jeep/],['Pitches',/^pitch/],['LLV',/^/]];
 // Tabs with a lot of pages: lists that open, hardest to figure out first. A page not named here goes in Extras. Other tabs show plain buttons.
 const TOP='start',GROUPS={LLV:[['Engine','idle card nostart cooling charge nocrank'],['Lights and electric','gauges signals column blower wipers lights horn dome'],['Extras','']],
 '03 Tacoma':[['Engine','tacoidle tacocard taconostart tacocooling tacocharge taconocrank'],['Lights and electric','tacogauges tacosignals tacoblower tacowipers tacolights tacohorn tacodome'],['Steering and brakes','tacosteer tacobrakesdraft'],['Extras','']],
