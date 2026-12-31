@@ -18,3 +18,6 @@ CREATE TABLE IF NOT EXISTS clip (n INTEGER PRIMARY KEY, data TEXT NOT NULL); -- 
 -- CREATE TABLE cards (name TEXT PRIMARY KEY, title TEXT NOT NULL, html TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS notice (id INTEGER PRIMARY KEY, at INTEGER, text TEXT, link TEXT, until INTEGER); -- red box on the guest page
 CREATE TABLE IF NOT EXISTS vault (id INTEGER PRIMARY KEY, at INTEGER, path TEXT, part INTEGER, text TEXT); -- research and build scripts, never shown on the site
+-- Work orders (Dec 31): Paul's helper jobs, one tab of their own. At most 3 open (waiting or working) at a time.
+CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, size TEXT, kind TEXT, text TEXT, state TEXT DEFAULT 'waiting', crew TEXT, status TEXT, link TEXT, updated INTEGER);
+CREATE TABLE IF NOT EXISTS order_msgs (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER, at INTEGER, who TEXT, text TEXT);
