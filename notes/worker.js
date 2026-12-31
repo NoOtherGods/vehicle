@@ -334,6 +334,8 @@ export async function ping(env) {
 }
 // Today's list: what is left, then what got done in the last 16 hours.
 const tasks = async env => (await env.DB.prepare('SELECT id, text, done, card FROM tasks WHERE done IS NULL OR done > ? ORDER BY done IS NOT NULL, done DESC, pos, id').bind(Date.now() - 576e5).all().catch(() => ({ results: null }))).results;
+// On every card, at Paul's request (Dec 30): eyes and ears.
+const PPE = '<p class="danger" style="margin-top:8px"><b>Eyes and ears.</b> Safety glasses under the truck, grinding, drilling, with compressed air or spray cleaner, and around batteries, fuel, coolant and springs. Ear plugs for air tools, grinding and hammering, or if you have to raise your voice to talk to somebody an arm\'s length away.</p>';
 export default { async fetch(req, env, ctx) {
   const p = new URL(req.url).pathname, m = p.match(/^\/([a-z0-9]+)\/([a-z0-9]+|sw\.js)$/i);
   if (m && m[1] !== 'api' && req.method === 'GET') {
@@ -342,7 +344,7 @@ export default { async fetch(req, env, ctx) {
     if (m[2] === 'sw.js') return new Response(SW, { headers: { ...H, 'content-type': 'text/javascript;charset=utf-8' } });
     if (m[2].toLowerCase() === 'traffic') return await same(k, env.OWNER_KEY) ? new Response(REPORT, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } }) : out({ error: 'Not found.' }, 404);
     const g = await env.DB.prepare('SELECT html FROM pages WHERE name = ?').bind(m[2].toLowerCase()).first();
-    return g ? new Response(/id="say"/.test(g.html) ? g.html.replace('</body>', () => (g.html.includes("s.id='s-'+q.k") && g.html.includes('id="list"') ? KIT + BASIC : '') + SHOP + '</body>') : g.html, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } }) : out({ error: 'Not found.' }, 404);
+    return g ? new Response(/id="say"/.test(g.html) ? g.html.replace('</div></header>', () => PPE + '</div></header>').replace('</body>', () => (g.html.includes("s.id='s-'+q.k") && g.html.includes('id="list"') ? KIT + BASIC : '') + SHOP + '</body>') : g.html, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } }) : out({ error: 'Not found.' }, 404);
   }
   if (/^\/[a-z0-9]*\/?$/i.test(p) && p !== '/api' && req.method === 'GET') // the key can be the path: /name
      return new Response(PAGE, { headers: { ...H, 'content-type': 'text/html;charset=utf-8' } });
