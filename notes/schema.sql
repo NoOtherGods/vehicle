@@ -21,3 +21,5 @@ CREATE TABLE IF NOT EXISTS vault (id INTEGER PRIMARY KEY, at INTEGER, path TEXT,
 -- Work orders (Dec 31): Paul's helper jobs, one tab of their own. At most 3 open (waiting or working) at a time.
 CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, size TEXT, kind TEXT, text TEXT, state TEXT DEFAULT 'waiting', crew TEXT, status TEXT, link TEXT, updated INTEGER);
 CREATE TABLE IF NOT EXISTS order_msgs (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER, at INTEGER, who TEXT, text TEXT);
+-- Photos on notes (Dec 31): up to 3 per note, JPEG shrunk on the phone (which also drops GPS and other EXIF data). Private: only the note keys can fetch them.
+CREATE TABLE IF NOT EXISTS photos (id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER, at INTEGER, data TEXT);
