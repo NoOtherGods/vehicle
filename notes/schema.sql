@@ -23,3 +23,5 @@ CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTE
 CREATE TABLE IF NOT EXISTS order_msgs (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER, at INTEGER, who TEXT, text TEXT);
 -- Photos on notes (Dec 31): up to 3 per note, JPEG shrunk on the phone (which also drops GPS and other EXIF data). Private: only the note keys can fetch them.
 CREATE TABLE IF NOT EXISTS photos (id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER, at INTEGER, data TEXT);
+
+CREATE TABLE IF NOT EXISTS owner_pages (name TEXT PRIMARY KEY, html TEXT NOT NULL, updated INTEGER);
